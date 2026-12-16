@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "gen-icons": "node scripts/generate-icons.js"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
@@ -41,7 +42,9 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
+    "png-to-ico": "^3.0.1",
     "postcss": "^8.5.15",
+    "sharp": "^0.35.1",
     "tailwindcss": "^4.3.0",
     "terser": "^5.48.0",
     "typescript": "~6.0.2",
