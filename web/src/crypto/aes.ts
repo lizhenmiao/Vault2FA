@@ -7,10 +7,7 @@ import type { EncryptedData } from './types'
  * @param key - 加密密钥（32 字节）
  * @returns 加密结果（nonce + 密文 + GCM 认证标签）
  */
-export async function encrypt(
-  plaintext: Uint8Array,
-  key: Uint8Array
-): Promise<EncryptedData> {
+export async function encrypt(plaintext: Uint8Array, key: Uint8Array): Promise<EncryptedData> {
   if (key.length !== 32) {
     throw new Error('AES-256-GCM 需要 32 字节密钥')
   }
@@ -24,7 +21,7 @@ export async function encrypt(
     key as Uint8Array<ArrayBuffer>, // TS 6.0 类型收紧，显式断言
     { name: 'AES-GCM' },
     false,
-    ['encrypt']
+    ['encrypt'],
   )
 
   // 加密（密文会包含 GCM 认证标签）
@@ -35,7 +32,7 @@ export async function encrypt(
       tagLength: 128, // GCM 认证标签 128 位
     },
     cryptoKey,
-    plaintext as Uint8Array<ArrayBuffer>
+    plaintext as Uint8Array<ArrayBuffer>,
   )
 
   return {
@@ -56,7 +53,7 @@ export async function encrypt(
 export async function decrypt(
   nonce: Uint8Array,
   ciphertext: Uint8Array,
-  key: Uint8Array
+  key: Uint8Array,
 ): Promise<Uint8Array> {
   if (key.length !== 32) {
     throw new Error('AES-256-GCM 需要 32 字节密钥')
@@ -72,7 +69,7 @@ export async function decrypt(
     key as Uint8Array<ArrayBuffer>,
     { name: 'AES-GCM' },
     false,
-    ['decrypt']
+    ['decrypt'],
   )
 
   // 解密（会自动验证 GCM 认证标签）
@@ -84,12 +81,12 @@ export async function decrypt(
         tagLength: 128,
       },
       cryptoKey,
-      ciphertext as Uint8Array<ArrayBuffer>
+      ciphertext as Uint8Array<ArrayBuffer>,
     )
 
     return new Uint8Array(plaintext)
   } catch (error) {
-    throw new Error('解密失败：密钥错误或数据已被篡改')
+    throw new Error('解密失败：密钥错误或数据已被篡改', { cause: error })
   }
 }
 
@@ -111,7 +108,11 @@ export function bytesToString(bytes: Uint8Array): string {
  * Base64 编码
  */
 export function base64Encode(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
+  let value = ''
+  for (let i = 0; i < bytes.length; i += 8192) {
+    value += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  }
+  return btoa(value)
 }
 
 /**

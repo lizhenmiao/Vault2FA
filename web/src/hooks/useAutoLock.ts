@@ -1,75 +1,31 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 
-/**
- * 自动锁定 hook
- *
- * 监测用户活动，在无操作一段时间后触发回调
- *
- * @param onTimeout - 超时回调函数
- * @param timeoutMinutes - 超时时间（分钟），默认 5
- * @param enabled - 是否启用，默认 true
- */
-export function useAutoLock(
-  onTimeout: () => void,
-  timeoutMinutes: number = 5,
-  enabled: boolean = true
-) {
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null)
-
-  const resetTimer = () => {
-    if (!enabled) return
-
-    // 清除旧定时器
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current)
-    }
-
-    // 设置新定时器
-    timeoutRef.current = setTimeout(() => {
-      onTimeout()
-    }, timeoutMinutes * 60 * 1000)
-  }
-
+/** 所有解锁页面共用同一个空闲计时器。后台定时器被暂停时，回到页面先核对截止时间。 */
+export function useAutoLock(lock: () => void, minutes: number, enabled: boolean) {
   useEffect(() => {
-    if (!enabled) {
-      // 如果禁用，清除定时器
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current)
-        timeoutRef.current = null
-      }
-      return
+    if (!enabled) return
+    let timer: number
+    const delay = minutes * 60000
+    let deadline = Date.now() + delay
+    function check() {
+      if (Date.now() >= deadline) lock()
     }
-
-    // 监听用户活动事件
-    const events = [
-      'mousedown',
-      'mousemove',
-      'keypress',
-      'scroll',
-      'touchstart',
-      'click',
-    ]
-
-    const handleActivity = () => {
-      resetTimer()
+    function activity() {
+      if (Date.now() >= deadline) return lock()
+      deadline = Date.now() + delay
+      window.clearTimeout(timer)
+      timer = window.setTimeout(lock, delay)
     }
-
-    // 初始化定时器
-    resetTimer()
-
-    // 添加事件监听
-    events.forEach((event) => {
-      document.addEventListener(event, handleActivity, true)
-    })
-
-    // 清理
+    activity()
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove']
+    for (const e of events) document.addEventListener(e, activity, true)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('pageshow', check)
     return () => {
-      events.forEach((event) => {
-        document.removeEventListener(event, handleActivity, true)
-      })
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current)
-      }
+      clearTimeout(timer)
+      for (const e of events) document.removeEventListener(e, activity, true)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('pageshow', check)
     }
-  }, [enabled, timeoutMinutes, onTimeout])
+  }, [lock, minutes, enabled])
 }

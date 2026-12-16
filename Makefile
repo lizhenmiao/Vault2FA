@@ -51,8 +51,6 @@ clean:
 	rm -rf web/dist
 	rm -rf server/static
 	rm -rf dist
-	rm -rf server/logs
-	rm -rf server/data
 	@echo "✓ 清理完成"
 
 # 运行测试
@@ -62,4 +60,3 @@ test:
 	@echo "==> 运行后端测试..."
 	cd server && go test ./...
 	@echo "✓ 测试完成"
-

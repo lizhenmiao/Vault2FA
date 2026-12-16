@@ -1,216 +1,98 @@
-import protobuf from 'protobufjs'
+import protobuf from 'protobufjs/minimal'
 import type { ParsedOTPAuthURI } from './types'
+import { Secret } from 'otpauth'
 
-/**
- * Google Authenticator 批量导出格式解码器
- *
- * Google 的导出格式：otpauth-migration://offline?data=BASE64_ENCODED_PROTOBUF
- *
- * Protobuf schema (来自 Google 开源代码):
- * message MigrationPayload {
- *   repeated OtpParameters otp_parameters = 1;
- *   int32 version = 2;
- *   int32 batch_size = 3;
- *   int32 batch_index = 4;
- *   int32 batch_id = 5;
- * }
- * message OtpParameters {
- *   bytes secret = 1;
- *   string name = 2;       // 格式: "issuer:label" 或 "label"
- *   string issuer = 3;
- *   enum Algorithm { ALGORITHM_UNSPECIFIED = 0; ALGORITHM_SHA1 = 1; ALGORITHM_SHA256 = 2; ALGORITHM_SHA512 = 3; }
- *   Algorithm algorithm = 4;
- *   enum DigitCount { DIGIT_COUNT_UNSPECIFIED = 0; DIGIT_COUNT_SIX = 1; DIGIT_COUNT_EIGHT = 2; }
- *   DigitCount digits = 5;
- *   enum OtpType { OTP_TYPE_UNSPECIFIED = 0; OTP_TYPE_HOTP = 1; OTP_TYPE_TOTP = 2; }
- *   OtpType type = 6;
- *   int64 counter = 7;
- * }
- */
-
-// 手动定义 Protobuf schema（避免运行时加载 .proto 文件）
-const migrationProto = `
-syntax = "proto3";
-
-message MigrationPayload {
-  repeated OtpParameters otp_parameters = 1;
-  int32 version = 2;
-  int32 batch_size = 3;
-  int32 batch_index = 4;
-  int32 batch_id = 5;
+/** 直接读取 protobuf wire format，避免浏览器 CSP 禁止运行时编译 schema。 */
+function readEntry(bytes: Uint8Array): ParsedOTPAuthURI | null {
+  const r = protobuf.Reader.create(bytes)
+  let secret = '',
+    label = '',
+    issuer = '',
+    algorithm = 0,
+    digits = 0,
+    type = 0
+  while (r.pos < r.len) {
+    const tag = r.uint32()
+    switch (tag) {
+      case 10: {
+        const value = r.bytes()
+        if (value.length) secret = new Secret({ buffer: Uint8Array.from(value).buffer }).base32
+        break
+      }
+      case 18:
+        label = r.string()
+        break
+      case 26:
+        issuer = r.string()
+        break
+      case 32:
+        algorithm = r.uint32()
+        break
+      case 40:
+        digits = r.uint32()
+        break
+      case 48:
+        type = r.uint32()
+        break
+      default:
+        r.skipType(tag & 7)
+    }
+  }
+  if (type !== 2) return null
+  if (!secret || algorithm > 3 || digits > 2) throw Error('不支持的密钥、算法或位数')
+  const idx = label.indexOf(':')
+  if (idx > 0 && (!issuer || label.slice(0, idx).trim() === issuer)) {
+    issuer = issuer || label.slice(0, idx).trim()
+    label = label.slice(idx + 1).trim()
+  }
+  return {
+    issuer: issuer || '未知服务',
+    label: label || '未命名账户',
+    secret,
+    algorithm: algorithm === 3 ? 'SHA512' : algorithm === 2 ? 'SHA256' : 'SHA1',
+    digits: digits === 2 ? 8 : 6,
+    period: 30,
+    type: 'totp',
+  }
 }
 
-message OtpParameters {
-  bytes secret = 1;
-  string name = 2;
-  string issuer = 3;
-  enum Algorithm {
-    ALGORITHM_UNSPECIFIED = 0;
-    ALGORITHM_SHA1 = 1;
-    ALGORITHM_SHA256 = 2;
-    ALGORITHM_SHA512 = 3;
-    ALGORITHM_SHA224 = 4;
-    ALGORITHM_MD5 = 5;
-  }
-  Algorithm algorithm = 4;
-  enum DigitCount {
-    DIGIT_COUNT_UNSPECIFIED = 0;
-    DIGIT_COUNT_SIX = 1;
-    DIGIT_COUNT_EIGHT = 2;
-  }
-  DigitCount digits = 5;
-  enum OtpType {
-    OTP_TYPE_UNSPECIFIED = 0;
-    OTP_TYPE_HOTP = 1;
-    OTP_TYPE_TOTP = 2;
-  }
-  OtpType type = 6;
-  int64 counter = 7;
-}
-`
-
-// 懒加载 protobuf 类型（避免多次编译）
-let MigrationPayload: protobuf.Type | null = null
-
-function getMigrationPayloadType(): protobuf.Type {
-  if (!MigrationPayload) {
-    const root = protobuf.parse(migrationProto).root
-    MigrationPayload = root.lookupType('MigrationPayload')
-  }
-  return MigrationPayload
+export function isGoogleMigrationURI(uri: string) {
+  return /^otpauth-migration:\/\/offline\/?\?/i.test(uri.trim())
 }
 
-/**
- * 解析 Google Authenticator 的批量导出 URI
- *
- * @param uri - otpauth-migration://offline?data=...
- * @returns 解析后的账户列表
- * @throws 如果 URI 格式错误或解码失败
- */
-export function parseGoogleMigrationURI(uri: string): ParsedOTPAuthURI[] {
+/** 保留原始 Base64 中的加号，同时支持百分号转义和 URL-safe 编码。 */
+export function parseMigrationPage(uri: string) {
+  if (!isGoogleMigrationURI(uri)) throw Error('不是有效的 Google Authenticator 导出链接')
+  const url = new URL(uri.trim().replaceAll('+', '%2B'))
+  const data = url.searchParams.get('data')
+  if (!data) throw Error('导出链接中没有数据')
+  if (data.length > 1000000 || url.searchParams.getAll('data').length !== 1)
+    throw Error('导出链接格式错误')
+  const accounts: ParsedOTPAuthURI[] = []
+  let skipped = 0,
+    size = 1,
+    index = 0
   try {
-    // 1. 校验前缀
-    if (!uri.startsWith('otpauth-migration://offline?data=')) {
-      throw new Error('不是有效的 Google Authenticator 导出链接')
+    const binary = atob(data.replaceAll('-', '+').replaceAll('_', '/'))
+    const r = protobuf.Reader.create(Uint8Array.from(binary, (c) => c.charCodeAt(0)))
+    while (r.pos < r.len) {
+      const tag = r.uint32()
+      if (tag === 10) {
+        const item = readEntry(r.bytes())
+        if (item) accounts.push(item)
+        else skipped++
+      } else if (tag === 24) size = r.uint32()
+      else if (tag === 32) index = r.uint32()
+      else r.skipType(tag & 7)
     }
-
-    // 2. 提取 Base64 编码的数据
-    const base64Data = uri.replace('otpauth-migration://offline?data=', '')
-    if (!base64Data) {
-      throw new Error('导出链接中没有数据')
-    }
-
-    // 真实 Google 二维码中 data 参数是 URL 编码的（+ / = 会被转义），需先解码
-    const decodedBase64 = decodeURIComponent(base64Data)
-
-    // 3. Base64 解码为二进制
-    const binaryStr = atob(decodedBase64)
-    const binaryData = new Uint8Array(binaryStr.length)
-    for (let i = 0; i < binaryStr.length; i++) {
-      binaryData[i] = binaryStr.charCodeAt(i)
-    }
-
-    // 4. Protobuf 解码
-    const PayloadType = getMigrationPayloadType()
-    const payload = PayloadType.decode(binaryData) as any
-
-    if (!payload.otpParameters || payload.otpParameters.length === 0) {
-      throw new Error('导出链接中没有账户数据')
-    }
-
-    // 5. 转换为标准格式
-    const accounts: ParsedOTPAuthURI[] = []
-
-    for (const otp of payload.otpParameters) {
-      // 目前只支持 TOTP
-      if (otp.type !== 2) {
-        console.warn('跳过非 TOTP 账户:', otp.name)
-        continue
-      }
-
-      // 解析 name 字段 (格式可能是 "issuer:label" 或 "label")
-      let issuer = otp.issuer || ''
-      let label = otp.name || '未命名账户'
-
-      if (label.includes(':')) {
-        const parts = label.split(':', 2)
-        if (!issuer) {
-          issuer = parts[0]
-        }
-        label = parts[1] || parts[0]
-      }
-
-      // secret 是 bytes，需要转成 Base32
-      const secret = bytesToBase32(otp.secret)
-
-      // 映射算法
-      const algorithmMap: Record<number, 'SHA1' | 'SHA256' | 'SHA512'> = {
-        1: 'SHA1',
-        2: 'SHA256',
-        3: 'SHA512',
-      }
-      const algorithm = algorithmMap[otp.algorithm] || 'SHA1'
-
-      // 映射位数
-      const digitsMap: Record<number, number> = {
-        1: 6,
-        2: 8,
-      }
-      const digits = digitsMap[otp.digits] || 6
-
-      accounts.push({
-        issuer: issuer || '未知服务',
-        label,
-        secret,
-        algorithm,
-        digits,
-        period: 30, // Google Authenticator 默认 30 秒
-        type: 'totp',
-      })
-    }
-
-    if (accounts.length === 0) {
-      throw new Error('没有找到可导入的 TOTP 账户')
-    }
-
-    return accounts
-  } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`解析 Google Authenticator 导出失败: ${error.message}`)
-    }
-    throw new Error('解析 Google Authenticator 导出失败: 未知错误')
+    if (index >= size) throw Error('无效的页码')
+  } catch (cause) {
+    throw Error('Google 批量码已损坏或包含不支持的参数，请重新导出', { cause })
   }
+  if (!accounts.length) throw Error('没有可导入的 TOTP 账户，暂不支持 HOTP')
+  return { accounts, size, index, skipped }
 }
 
-/**
- * 将 Uint8Array 转换为 Base32 字符串 (RFC 4648)
- */
-function bytesToBase32(bytes: Uint8Array): string {
-  const base32Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
-  let bits = 0
-  let value = 0
-  let output = ''
-
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8) | bytes[i]
-    bits += 8
-
-    while (bits >= 5) {
-      output += base32Chars[(value >>> (bits - 5)) & 31]
-      bits -= 5
-    }
-  }
-
-  if (bits > 0) {
-    output += base32Chars[(value << (5 - bits)) & 31]
-  }
-
-  return output
-}
-
-/**
- * 检测 URI 是否为 Google Authenticator 批量导出格式
- */
-export function isGoogleMigrationURI(uri: string): boolean {
-  return uri.startsWith('otpauth-migration://offline?data=')
+export function parseGoogleMigrationURI(uri: string): ParsedOTPAuthURI[] {
+  return parseMigrationPage(uri).accounts
 }

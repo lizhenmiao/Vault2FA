@@ -17,6 +17,12 @@ server/static/*
 .env.production
 .env.*.local
 
+# 本地和线上实际使用的 Compose 文件不入库，只保留 docker-compose.example.yml。
+/docker-compose.yml
+/docker-compose.yaml
+/docker-compose.override.yml
+/docker-compose.override.yaml
+
 # IDE
 .vscode/
 .idea/

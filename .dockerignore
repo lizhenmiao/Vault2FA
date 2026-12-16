@@ -4,6 +4,12 @@
 
 # Node
 node_modules
+**/node_modules
+server/static
+server/logs
+**/.env
+**/*.exe
+**/*vault*.json
 npm-debug.log
 npm-debug.log*
 
@@ -19,8 +25,10 @@ web/dist
 
 # 环境变量
 .env
-.env.local
-.env.*.local
+.env.*
+**/.env.*
+docker-compose*.yml
+docker-compose*.yaml
 
 # IDE
 .vscode

@@ -1,185 +1,133 @@
-import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/Button'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import QrScanner from 'qr-scanner'
-import { X, Image as ImageIcon } from 'lucide-react'
+import { X } from 'lucide-react'
 import { QRImageUpload } from './QRImageUpload'
 
-interface QRScannerFullscreenProps {
-  open: boolean
+interface Props {
   onClose: () => void
   onScan: (data: string) => void
 }
 
-/**
- * 支付宝风格的全屏实时扫码组件
- *
- * - 黑色全屏背景（Portal 渲染到 body，避免被 Dialog 遮挡）
- * - 中间取景框 + 四角高亮
- * - 扫描线上下循环动画
- * - 底部相册选择兜底
- */
-export function QRScannerFullscreen({ open, onClose, onScan }: QRScannerFullscreenProps) {
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const scannerRef = useRef<QrScanner | null>(null)
-  const [error, setError] = useState<string>('')
-  const [isScanning, setIsScanning] = useState(false)
+/** 取景范围随 object-cover 的实际裁剪比例变化，为二维码留出白边。 */
+function region(video: HTMLVideoElement) {
+  const { videoWidth: w, videoHeight: h, clientWidth: vw, clientHeight: vh } = video
+  const scale = Math.max(vw / w, vh / h)
+  const extent = scale ? Math.min(400, Math.min(vw, vh) * 0.94) / scale : Math.min(w, h)
+  const side = Math.round(Math.min(w, h, extent))
+  const pixels = Math.min(side, 768)
+  return {
+    x: Math.round((w - side) / 2),
+    y: Math.round((h - side) / 2),
+    width: side,
+    height: side,
+    downScaledWidth: pixels,
+    downScaledHeight: pixels,
+  }
+}
 
-  // 用 ref 存最新回调，避免回调变化触发 useEffect 重启摄像头
-  const onScanRef = useRef(onScan)
-  const onCloseRef = useRef(onClose)
-  onScanRef.current = onScan
-  onCloseRef.current = onClose
-
+/** 同一轮只接收一次识别结果。选图时忽略相机回调，关闭后立即释放视频流。 */
+export function QRScannerFullscreen({ onScan, onClose }: Props) {
+  const video = useRef<HTMLVideoElement>(null)
+  const consumed = useRef(false)
+  const album = useRef(false)
+  const [error, setError] = useState('')
+  const [ready, setReady] = useState(false)
+  const handlers = useRef({ onScan, onClose })
   useEffect(() => {
-    if (!open) {
-      return
-    }
-
+    handlers.current = { onScan, onClose }
+  }, [onScan, onClose])
+  const finish = useCallback((value?: string) => {
+    if (consumed.current) return
+    consumed.current = true
+    if (value !== undefined) handlers.current.onScan(value)
+    handlers.current.onClose()
+  }, [])
+  useEffect(() => {
     let cancelled = false
-    let scanner: QrScanner | null = null
-
-    const startScanner = async () => {
-      // 等一帧确保 video 元素已挂载
-      await new Promise((r) => requestAnimationFrame(r))
-      if (cancelled || !videoRef.current) return
-
+    const element = video.current
+    if (!element) return
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') finish()
+    }
+    document.addEventListener('keydown', esc)
+    let scanner: QrScanner | undefined
+    let stream: MediaStream | undefined
+    const release = () => {
+      stream?.getTracks().forEach((track) => track.stop())
+      stream = undefined
+    }
+    const frame = requestAnimationFrame(async () => {
+      if (cancelled) return
       try {
-        setError('')
-
+        // 库内默认重试会吞掉 NotAllowedError，主动申请一次并保留系统错误。
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+          audio: false,
+        })
+        if (cancelled) {
+          release()
+          return
+        }
+        element.srcObject = stream
         scanner = new QrScanner(
-          videoRef.current,
+          element,
           (result) => {
-            onScanRef.current(result.data)
-            onCloseRef.current()
+            if (!cancelled && !album.current) finish(result.data)
           },
           {
             returnDetailedScanResult: true,
-            highlightScanRegion: false,
-            highlightCodeOutline: false,
             preferredCamera: 'environment',
-          }
+            calculateScanRegion: region,
+          },
         )
-
-        scannerRef.current = scanner
+        scanner.setInversionMode('both')
         await scanner.start()
-
-        if (cancelled) {
-          // 启动期间已被取消，立即停止
-          scanner.stop()
-          scanner.destroy()
-          scannerRef.current = null
-          return
-        }
-        setIsScanning(true)
+        if (!cancelled) setReady(true)
       } catch (err) {
+        release()
         if (cancelled) return
-        console.error('启动扫描器失败:', err)
-        setIsScanning(false)
-        if (err instanceof Error) {
-          if (err.name === 'NotAllowedError') {
-            setError('摄像头权限被拒绝，请在浏览器设置中允许访问摄像头')
-          } else if (err.name === 'NotFoundError') {
-            setError('未找到摄像头设备')
-          } else if (err.name === 'AbortError') {
-            setError('摄像头被中断，请重试')
-          } else {
-            setError('无法启动摄像头：' + err.message)
-          }
-        } else {
-          setError('无法启动摄像头')
-        }
+        const name = err instanceof Error ? err.name : ''
+        setError(
+          name === 'NotAllowedError'
+            ? '请允许摄像头权限，或从相册选择图片'
+            : name === 'NotFoundError'
+              ? '没有找到摄像头，请从相册选择图片'
+              : '摄像头无法启动，请检查权限或从相册选择',
+        )
       }
-    }
-
-    startScanner()
-
+    })
     return () => {
       cancelled = true
-      if (scannerRef.current) {
-        scannerRef.current.stop()
-        scannerRef.current.destroy()
-        scannerRef.current = null
-      }
-      setIsScanning(false)
+      cancelAnimationFrame(frame)
+      document.removeEventListener('keydown', esc)
+      void scanner?.pause(true)
+      scanner?.destroy()
+      release()
     }
-  }, [open])
-
-  const handleClose = () => {
-    onClose()
-  }
-
-  const handleAlbumScan = (data: string) => {
-    onScan(data)
-    onClose()
-  }
-
-  const handleAlbumError = (errorMsg: string) => {
-    setError(`相册扫码失败: ${errorMsg}`)
-  }
-
-  if (!open) return null
-
+  }, [finish])
   return createPortal(
-    <div className="fixed inset-0 z-[100] bg-black pointer-events-auto">
-      {/* 摄像头视频流容器（隔离 qr-scanner 注入的元素） */}
-      <div className="absolute inset-0 pointer-events-none">
-        <video
-          ref={videoRef}
-          className="w-full h-full object-cover"
-          playsInline
-          muted
+    <div className="scanner" role="dialog" aria-label="扫描二维码">
+      <video ref={video} muted playsInline />
+      <header className="spread">
+        <h2>扫描二维码</h2>
+        <Button variant="plain" aria-label="关闭扫码" onClick={() => finish()}>
+          <X />
+        </Button>
+      </header>
+      <div className="finder">{ready && <div className="animate-scan" />}</div>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        <QRImageUpload
+          onScan={finish}
+          onError={setError}
+          pending={(value) => {
+            album.current = value
+          }}
         />
-      </div>
-
-      {/* UI 层（完全独立，确保可点击） */}
-      {/* 顶部：标题 + 关闭按钮 */}
-      <div className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between p-4 bg-gradient-to-b from-black/70 to-transparent pointer-events-none">
-        <div className="text-white">
-          <h2 className="text-lg font-medium">扫描二维码</h2>
-          <p className="text-xs text-white/70 mt-0.5">对准二维码自动识别</p>
-        </div>
-        <button
-          onClick={handleClose}
-          type="button"
-          className="w-10 h-10 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 active:bg-white/40 transition-colors pointer-events-auto"
-        >
-          <X className="h-5 w-5 text-white" />
-        </button>
-      </div>
-
-      {/* 中间：取景框 + 扫描线 */}
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div className="absolute inset-0 bg-black/50" />
-        <div className="relative z-10 w-64 h-64">
-          <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-primary rounded-tl-lg" />
-          <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-primary rounded-tr-lg" />
-          <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-primary rounded-bl-lg" />
-          <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-primary rounded-br-lg" />
-          {isScanning && (
-            <div className="absolute inset-x-0 h-0.5 bg-primary shadow-[0_0_10px_rgba(0,191,255,0.8)] animate-scan" />
-          )}
-        </div>
-      </div>
-
-      {/* 底部：相册选择按钮 */}
-      <div className="absolute bottom-0 left-0 right-0 z-30 p-6 bg-gradient-to-t from-black/70 to-transparent pointer-events-none">
-        <div className="pointer-events-auto">
-          <QRImageUpload onScan={handleAlbumScan} onError={handleAlbumError}>
-            <button className="w-full flex items-center justify-center gap-3 py-3 rounded-lg bg-white/20 hover:bg-white/30 active:bg-white/40 transition-colors backdrop-blur-sm">
-              <ImageIcon className="h-5 w-5 text-white" />
-              <span className="text-white font-medium">从相册选择</span>
-            </button>
-          </QRImageUpload>
-        </div>
-      </div>
-
-      {/* 错误提示 */}
-      {error && (
-        <div className="absolute bottom-24 left-4 right-4 z-20 p-4 rounded-lg bg-destructive/90 backdrop-blur-sm">
-          <p className="text-sm text-white text-center">{error}</p>
-        </div>
-      )}
+      </footer>
     </div>,
-    document.body
+    document.body,
   )
 }

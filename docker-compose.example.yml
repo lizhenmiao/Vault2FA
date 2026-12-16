@@ -1,0 +1,61 @@
+# 线上部署。将本文件单独复制到服务器的独立目录，命名为 docker-compose.yml。
+# 无需源码或 .env。限制文件读取权限，填入真实值后不要提交到 Git。
+# 首次启动前分别执行两次 openssl rand -hex 32，将不同的结果填入下方两对单引号。
+
+# 数据库密码。应用与 PostgreSQL 共用此值。已有数据库时，修改这里不会重置密码。
+x-postgres-password: &db-password ''
+
+# 首个管理员注册时填入邀请码栏，至少 16 字节。留空无法首次注册。
+# 注册成功后将此值改回空字符串，再执行 docker compose up -d vault2fa。
+x-bootstrap-code: &bootstrap-code ''
+
+# 相对路径以本文件所在目录为准。多实例部署时各自使用独立的目录、项目名和端口。
+name: vault2fa-v2
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: vault2fa
+      POSTGRES_DB: vault2fa
+      POSTGRES_PASSWORD: *db-password
+    volumes:
+      # 首次启动时初始化。旧命名卷不会自动迁移，请先备份再恢复。
+      - ./data/pg:/var/lib/postgresql/data
+    healthcheck:
+      # 初始化期间的临时数据库只开本地套接字。等 TCP 就绪后再启动后端。
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "vault2fa", "-d", "vault2fa"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  vault2fa:
+    # 请确认镜像已包含多用户 PostgreSQL 版本。生产建议将 latest 换成已验证的版本号。
+    image: ghcr.io/lizhenmiao/vault2fa:latest
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # 宿主机上的 HTTPS 反向代理指向此地址。端口冲突时只改中间的 3000。
+      - "127.0.0.1:3000:3000"
+    volumes:
+      # Linux 首次启动前创建可写的 logs 和 brand-icons 目录，详见 README。
+      - ./data/backend:/app/data
+    environment:
+      # 驱动从 PG* 读取连接参数。仅在本项目的 Docker 网络内连接数据库，不映射 5432。
+      PGHOST: db
+      PGUSER: vault2fa
+      PGDATABASE: vault2fa
+      PGPASSWORD: *db-password
+      DATABASE_URL: "sslmode=disable"
+      BOOTSTRAP_CODE: *bootstrap-code
+      # 每天写入 ./data/backend/logs/YYYY-MM-DD.log，控制台仍会输出。
+      LOG_DIR: /app/data/logs
+      # 对应宿主机 ./data/backend/brand-icons，备份时与 PostgreSQL 一起保留。
+      BRAND_ICON_DIR: /app/data/brand-icons
+      # 按此时区的午夜分割日志，默认 UTC+8。
+      TZ: Asia/Singapore
+      # 对外使用 HTTPS，确保浏览器只通过安全连接发送会话 Cookie。
+      COOKIE_SECURE: "true"
+    restart: unless-stopped

@@ -3,6 +3,7 @@
 param(
     [string]$Target = "build"
 )
+$ErrorActionPreference = "Stop"
 
 function Show-Help {
     Write-Host "可用命令："
@@ -39,6 +40,7 @@ function Build-Frontend {
     Write-Host "==> 构建前端..." -ForegroundColor Green
     Set-Location web
     npm run build
+    if ($LASTEXITCODE) { throw "前端构建失败" }
     Set-Location ..
 
     Write-Host "==> 复制静态文件到 server/static..." -ForegroundColor Green
@@ -60,6 +62,7 @@ function Build-Backend {
 
     Set-Location server
     go build -o ../dist/vault2fa.exe main.go
+    if ($LASTEXITCODE) { throw "后端构建失败" }
     Set-Location ..
 
     Write-Host "✓ 后端构建完成: dist/vault2fa.exe" -ForegroundColor Green
@@ -82,12 +85,6 @@ function Clean-Build {
     }
     if (Test-Path "dist") {
         Remove-Item -Recurse -Force "dist"
-    }
-    if (Test-Path "server/logs") {
-        Remove-Item -Recurse -Force "server/logs"
-    }
-    if (Test-Path "server/data") {
-        Remove-Item -Recurse -Force "server/data"
     }
 
     Write-Host "✓ 清理完成" -ForegroundColor Green
@@ -119,4 +116,3 @@ switch ($Target) {
     "help" { Show-Help }
     default { Show-Help }
 }
-

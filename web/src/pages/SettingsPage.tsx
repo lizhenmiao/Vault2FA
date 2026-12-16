@@ -1,121 +1,226 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Label } from '@/components/ui/Label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { useVault } from '@/hooks/useVault'
-import { getLockTimeoutMinutes, setLockTimeoutMinutes } from '@/storage'
+import { Input } from '@/components/ui/Input'
+import { useEffect, useEffectEvent, useState } from 'react'
+import { message, useVault } from '@/hooks/useVault'
+import { useOverlay } from '@/hooks/useOverlay'
+import { useSettingsAction } from '@/hooks/useSettingsAction'
+import { Select } from '@/components/ui/Select'
+import { downloadBackup } from '@/storage/backup'
+import { Transfer } from '@/components/Transfer'
+import { applyTheme } from '@/utils/theme'
 
+interface Device {
+  id: string
+  name: string
+  expires: string
+  current: boolean
+}
+const themes = [
+  { value: 'auto', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+]
+const timeouts = [1, 2, 5, 10, 15, 30, 60].map((n) => ({ value: String(n), label: n + ' 分钟' }))
+
+/** 本机偏好写入成功后再切换显示，远端设置只在服务端确认后更新。 */
 export function SettingsPage() {
-  const navigate = useNavigate()
-  const { logout } = useVault()
-  const [lockTimeout, setLockTimeout] = useState(getLockTimeoutMinutes())
-  const [isSaving, setIsSaving] = useState(false)
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
-
-  const handleSave = () => {
-    setIsSaving(true)
-    setLockTimeoutMinutes(lockTimeout)
-    setTimeout(() => {
-      setIsSaving(false)
-      navigate('/vault')
-    }, 300)
+  const { user, logout, minutes, setTimeoutMinutes, request, getSnapshot, sync, status } =
+    useVault()
+  const [mode, setMode] = useState(() => localStorage.getItem('theme') ?? 'auto')
+  const [devices, setDevices] = useState<Device[]>()
+  const transfer = useOverlay<boolean>()
+  const { toast, notify, busy, perform } = useSettingsAction()
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const fetchDevices = useEffectEvent(() => request<Device[]>('devices'))
+  function savePreference(save: () => void, success: string) {
+    try {
+      save()
+      notify(success)
+    } catch {
+      notify('设置未保存，请检查浏览器的本地存储权限和可用空间', true)
+    }
   }
-
-  // 确认退出后执行
-  const handleLogoutConfirm = async () => {
-    await logout()
-    navigate('/unlock')
-  }
-
+  useEffect(() => {
+    let active = true
+    void fetchDevices()
+      .then((sessions) => {
+        if (active) setDevices(sessions)
+      })
+      .catch((e) => {
+        if (active) setLoadError('设备信息加载失败，' + message(e))
+      })
+    return () => {
+      active = false
+    }
+  }, [user?.id, attempt])
   return (
-    <div className="min-h-screen bg-background p-4">
-      <div className="max-w-2xl mx-auto space-y-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">设置</h1>
-          <Button variant="ghost" onClick={() => navigate('/vault')}>
-            返回
+    <>
+      {toast}
+      {status && (
+        <div className="feedback" role="status">
+          {status}
+        </div>
+      )}
+      <section>
+        <h2>使用偏好</h2>
+        <Label className="spread">
+          外观
+          <Select
+            label="外观"
+            options={themes}
+            value={mode}
+            onChange={(next, label) =>
+              savePreference(() => {
+                localStorage.setItem('theme', next)
+                applyTheme()
+                setMode(next)
+              }, '外观已切换为' + label)
+            }
+          />
+        </Label>
+        <Label className="spread">
+          自动锁定
+          <Select
+            label="自动锁定"
+            value={String(minutes)}
+            options={timeouts}
+            onChange={(next, label) =>
+              savePreference(() => setTimeoutMinutes(Number(next)), '自动锁定已设为 ' + label)
+            }
+          />
+        </Label>
+      </section>
+      <section>
+        <h2>数据与同步</h2>
+        <p>备份包含所有账户、文件夹和回收站。请单独保存对应的主密码或恢复码。</p>
+        <div className="line">
+          <Button variant="secondary" onClick={() => transfer.show(true)}>
+            导入备份
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const snapshot = getSnapshot()
+              if (!snapshot) return notify('请先解锁保险库再导出', true)
+              try {
+                downloadBackup(snapshot)
+                notify('已发起加密备份下载')
+              } catch {
+                notify('无法导出备份，请检查浏览器下载权限', true)
+              }
+            }}
+          >
+            导出本机加密备份
+          </Button>
+          <Button variant="link" disabled={busy} onClick={() => void perform(sync, '同步完成')}>
+            立即同步
           </Button>
         </div>
-
-        {/* 锁定时长设置 */}
-        <Card>
-          <CardHeader>
-            <CardTitle>自动锁定</CardTitle>
-            <CardDescription>
-              无操作一段时间后自动锁定保险库（清除内存密钥，保留本地数据）
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="lockTimeout">锁定时长（分钟）</Label>
-              <div className="flex gap-2">
-                {[1, 5, 15, 30].map((min) => (
-                  <Button
-                    key={min}
-                    type="button"
-                    variant={lockTimeout === min ? 'default' : 'outline'}
-                    onClick={() => setLockTimeout(min)}
-                    className="flex-1"
-                  >
-                    {min} 分钟
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="customTimeout">自定义（分钟）</Label>
-              <input
-                id="customTimeout"
-                type="number"
-                min="1"
-                max="120"
-                value={lockTimeout}
-                onChange={(e) => setLockTimeout(parseInt(e.target.value) || 5)}
-                className="w-full px-3 py-2 border rounded-md"
-              />
-            </div>
-
-            <Button onClick={handleSave} disabled={isSaving} className="w-full">
-              {isSaving ? '保存中...' : '保存设置'}
-            </Button>
-          </CardContent>
-        </Card>
-
-        {/* 账户操作 */}
-        <Card>
-          <CardHeader>
-            <CardTitle>账户</CardTitle>
-            <CardDescription>管理您的账户和数据</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
+      </section>
+      <section>
+        <h2>已登录设备</h2>
+        <p>撤销会话会停止该设备同步，无法远程擦除离线副本。</p>
+        {loadError ? (
+          <div className="line" role="alert">
+            {loadError}
             <Button
-              variant="outline"
-              onClick={() => setLogoutConfirmOpen(true)}
-              className="w-full text-destructive border-destructive hover:bg-destructive hover:text-destructive-foreground"
+              variant="link"
+              onClick={() => {
+                setLoadError('')
+                setAttempt((n) => n + 1)
+              }}
             >
-              退出并清除本地数据
+              重新加载
             </Button>
-            <p className="text-xs text-muted-foreground">
-              退出后本地数据将被清除，但云端数据保留。下次登录时从云端恢复。
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* 退出确认对话框 */}
-      <ConfirmDialog
-        open={logoutConfirmOpen}
-        onOpenChange={setLogoutConfirmOpen}
-        title="确定要退出吗？"
-        description="本地数据将被清除，但云端数据不受影响。"
-        confirmText="退出"
-        cancelText="取消"
-        variant="destructive"
-        onConfirm={handleLogoutConfirm}
-      />
-    </div>
+          </div>
+        ) : !devices ? (
+          <p role="status">正在加载设备信息…</p>
+        ) : null}
+        {devices?.map((d) => (
+          <div className="spread" key={d.id}>
+            <small>
+              {d.name} · {new Date(d.expires).toLocaleDateString()} 到期
+            </small>
+            {d.current ? (
+              '本机'
+            ) : (
+              <Button
+                variant="link"
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    await request('devices/' + d.id, 'DELETE')
+                    setDevices((list) => list?.filter((device) => device.id !== d.id))
+                  }, '已撤销该设备的登录会话')
+                }
+              >
+                撤销
+              </Button>
+            )}
+          </div>
+        ))}
+        <div className="line">
+          <Button variant="secondary" onClick={() => void logout()}>
+            退出登录
+          </Button>
+          <Button variant="link" onClick={() => void logout(true)}>
+            退出所有设备
+          </Button>
+        </div>
+      </section>
+      <section>
+        <h2>修改登录密码</h2>
+        <p>其他设备将退出登录。重置主密码请锁定后使用恢复码。</p>
+        <form
+          className="fields"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const form = e.currentTarget
+            const data = new FormData(form)
+            void perform(async () => {
+              await request('password', 'POST', {
+                old: data.get('old'),
+                password: data.get('password'),
+              })
+              form.reset()
+              setDevices((list) => list?.filter((device) => device.current))
+            }, '登录密码已更新')
+          }}
+        >
+          <Input
+            required
+            name="old"
+            aria-label="当前登录密码"
+            type="password"
+            autoComplete="current-password"
+            placeholder="当前登录密码"
+          />
+          <Input
+            required
+            minLength={10}
+            name="password"
+            aria-label="新登录密码"
+            type="password"
+            autoComplete="new-password"
+            placeholder="新登录密码，至少 10 个字符"
+          />
+          <Button variant="secondary" disabled={busy}>
+            保存新密码
+          </Button>
+        </form>
+      </section>
+      {transfer.value && (
+        <Transfer
+          key={transfer.key}
+          open={transfer.open}
+          close={(n) => {
+            transfer.close()
+            if (n !== undefined) notify('已导入 ' + n + ' 个账户')
+          }}
+        />
+      )}
+    </>
   )
 }

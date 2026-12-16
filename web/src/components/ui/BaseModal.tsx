@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
@@ -5,11 +6,12 @@ import { cn } from '@/utils/cn'
 
 interface BaseModalProps {
   open: boolean
+  closing?: boolean
   onClose: () => void
   children: React.ReactNode
   className?: string
-  hideCloseButton?: boolean  // 隐藏右上角关闭按钮
-  backdropOpacity?: 'light' | 'normal' | 'heavy'  // 遮罩透明度
+  hideCloseButton?: boolean // 隐藏右上角关闭按钮
+  backdropOpacity?: 'light' | 'normal' | 'heavy' // 遮罩透明度
 }
 
 /**
@@ -18,34 +20,42 @@ interface BaseModalProps {
  * - fixed 居中卡片 + 半透明遮罩
  * - 点击遮罩或按 ESC 关闭
  * - 打开时焦点管理、禁用背景滚动
- * - fade-in + scale-in 动画
+ * - 复用弹窗进入与退出动效
  * - 使用 Portal 渲染到 body，避免被父组件卸载
  */
 export function BaseModal({
   open,
+  closing = false,
   onClose,
   children,
   className,
   hideCloseButton = false,
-  backdropOpacity = 'normal'
+  backdropOpacity = 'normal',
 }: BaseModalProps) {
   const previousActiveElement = useRef<HTMLElement | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
 
   // 焦点管理：打开时保存当前焦点，聚焦弹窗；关闭时恢复焦点
   useEffect(() => {
-    if (open) {
-      previousActiveElement.current = document.activeElement as HTMLElement
-      // 下一帧聚焦弹窗内第一个可聚焦元素
-      requestAnimationFrame(() => {
-        const firstFocusable = contentRef.current?.querySelector<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        )
-        firstFocusable?.focus()
-      })
-    } else {
-      // 关闭时恢复焦点
-      previousActiveElement.current?.focus()
+    if (!open) return
+    const panel = contentRef.current
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && !panel?.contains(focused)) {
+      previousActiveElement.current = focused
+    }
+    const frame = requestAnimationFrame(() => {
+      if (panel?.contains(document.activeElement)) return
+      const first = panel?.querySelector<HTMLElement>(
+        'button:not(:disabled), [href], input:not([type="hidden"], :disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      )
+      const target = first ?? panel
+      target?.focus()
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (document.activeElement === document.body || panel?.contains(document.activeElement)) {
+        previousActiveElement.current?.focus()
+      }
     }
   }, [open])
 
@@ -63,13 +73,13 @@ export function BaseModal({
   useEffect(() => {
     if (!open) return
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
     }
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
   }, [open, onClose])
 
-  if (!open) return null
+  if (!open && !closing) return null
 
   // 遮罩透明度映射
   const backdropClass = {
@@ -80,37 +90,42 @@ export function BaseModal({
 
   // 使用 Portal 渲染到 body，避免被父组件卸载影响
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in-0 duration-200">
+    <div
+      className="modalOverlay fixed inset-0 z-50 flex items-center justify-center p-4"
+      data-state={open ? 'open' : 'closed'}
+      inert={!open}
+    >
       {/* 遮罩 */}
-      <div
-        className={cn("absolute inset-0", backdropClass)}
-        onClick={onClose}
-      />
+      <div className={cn('absolute inset-0', backdropClass)} onClick={onClose} />
 
       {/* 内容卡片 */}
       <div
         ref={contentRef}
+        role={open ? 'dialog' : undefined}
+        aria-modal={open || undefined}
+        tabIndex={-1}
         className={cn(
           'relative z-10 w-full max-w-lg rounded-lg border bg-background p-6 shadow-lg max-h-[90vh] overflow-y-auto',
-          'animate-in zoom-in-95 duration-200',
-          className
+          'modalPanel',
+          className,
         )}
       >
         {children}
         {/* 右上角关闭按钮（可选） */}
         {!hideCloseButton && (
-          <button
+          <Button
+            variant="plain"
             type="button"
             onClick={onClose}
             className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
           >
             <X className="h-4 w-4" />
             <span className="sr-only">关闭</span>
-          </button>
+          </Button>
         )}
       </div>
     </div>,
-    document.body
+    document.body,
   )
 }
 
@@ -120,8 +135,18 @@ export function BaseModalHeader({ children }: { children: React.ReactNode }) {
 }
 
 /** 标题 */
-export function BaseModalTitle({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <h2 className={cn("text-lg font-semibold leading-none tracking-tight", className)}>{children}</h2>
+export function BaseModalTitle({
+  children,
+  className,
+}: {
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <h2 className={cn('text-lg font-semibold leading-none tracking-tight', className)}>
+      {children}
+    </h2>
+  )
 }
 
 /** 描述 */
@@ -132,8 +157,6 @@ export function BaseModalDescription({ children }: { children: React.ReactNode }
 /** 底部按钮区（修复移动端间距） */
 export function BaseModalFooter({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end mt-6">
-      {children}
-    </div>
+    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end mt-6">{children}</div>
   )
 }

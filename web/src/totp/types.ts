@@ -6,6 +6,14 @@
  * TOTP 账户
  */
 export interface Account {
+  folder?: string
+  tags?: string[]
+  favorite?: boolean
+  alias?: string
+  note?: string
+  lastUsed?: string
+  serviceDomain?: string // 在浏览器内匹配图标的网站域名
+  brandIcon?: { mode: 'initial' } | { mode: 'catalog'; id: string } // 省略时自动匹配
   id: string // UUID
   issuer: string // 发行方（如 "GitHub"）
   label: string // 标签（通常是邮箱或用户名）

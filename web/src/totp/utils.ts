@@ -56,7 +56,7 @@ export function softDeleteAccount(account: Account): Account {
  */
 export function updateAccount(
   account: Account,
-  updates: Partial<Pick<Account, 'issuer' | 'label' | 'secret' | 'algorithm' | 'digits' | 'period'>>
+  updates: Partial<Pick<Account, 'issuer' | 'label' | 'secret' | 'algorithm' | 'digits' | 'period'>>,
 ): Account {
   return {
     ...account,
@@ -105,10 +105,12 @@ export function searchAccounts(accounts: Account[], query: string): Account[] {
     return accounts
   }
 
-  const lowerQuery = query.toLowerCase()
-  return accounts.filter(
-    (account) =>
-      account.issuer.toLowerCase().includes(lowerQuery) ||
-      account.label.toLowerCase().includes(lowerQuery)
-  )
+  const terms = query.trim().normalize('NFKC').toLowerCase().split(/\s+/)
+  return accounts.filter((a) => {
+    const text = [a.issuer, a.label, a.alias, a.folder, a.note, ...(a.tags ?? [])]
+      .join(' ')
+      .normalize('NFKC')
+      .toLowerCase()
+    return terms.every((term) => text.includes(term))
+  })
 }

@@ -1,95 +1,63 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { VaultProvider, useVault } from '@/hooks/useVault'
-import { CreateVaultPage } from '@/pages/CreateVaultPage'
-import { UnlockPage } from '@/pages/UnlockPage'
-import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
-import { VaultPage } from '@/pages/VaultPage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { useEffect, useState } from 'react'
+import { useVault } from './hooks/useVault'
+import { VaultProvider } from './hooks/VaultProvider'
+import { VaultPage } from './pages/VaultPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { SettingsLayout } from './pages/SettingsLayout'
+import { UserManagementPage } from './pages/UserManagementPage'
+import { BrandCatalogPage } from './pages/BrandCatalogPage'
+import { BrandCatalogProvider } from './hooks/BrandCatalogProvider'
+import { AuthPage } from './pages/AuthPage'
+import { useEffect } from 'react'
+import './vault.css'
+import { applyTheme } from '@/utils/theme'
 
-function CryptoCheck({ children }: { children: React.ReactNode }) {
-  const [isSupported, setIsSupported] = useState(true)
+function RoutesBySession() {
+  const { loading, user, unlocked } = useVault()
+  if (loading) return <div className="gate">正在加载 Vault2FA…</div>
+  if (!user)
+    return (
+      <Routes>
+        <Route path="/login" element={<AuthPage />} />
+        <Route path="*" element={<Navigate replace to="/login" />} />
+      </Routes>
+    )
+  if (!unlocked) return <AuthPage key={user?.id ?? 'public'} />
+  return (
+    <BrandCatalogProvider key={user.id} user={user}>
+      <Routes>
+        <Route path="/settings" element={<SettingsLayout />}>
+          <Route index element={<SettingsPage />} />
+          <Route
+            path="users"
+            element={user.admin ? <UserManagementPage /> : <Navigate replace to="/settings" />}
+          />
+          <Route
+            path="icons"
+            element={user.admin ? <BrandCatalogPage /> : <Navigate replace to="/settings" />}
+          />
+        </Route>
+        <Route path="/vault" element={<VaultPage />} />
+        <Route path="*" element={<Navigate replace to="/vault" />} />
+      </Routes>
+    </BrandCatalogProvider>
+  )
+}
 
+export default function App() {
   useEffect(() => {
-    // 检查 crypto.subtle 是否可用
-    if (!window.crypto || !window.crypto.subtle) {
-      setIsSupported(false)
-    }
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    applyTheme()
+    mq.addEventListener('change', applyTheme)
+    return () => mq.removeEventListener('change', applyTheme)
   }, [])
-
-  if (!isSupported) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="max-w-md text-center space-y-4">
-          <h1 className="text-2xl font-bold text-destructive">不支持的环境</h1>
-          <p className="text-muted-foreground">
-            此应用需要安全上下文（HTTPS 或 localhost）才能运行。
-          </p>
-          <div className="text-sm text-muted-foreground space-y-2">
-            <p>• 如果在本地开发，请使用 localhost 访问</p>
-            <p>• 如果在局域网访问，请配置 HTTPS 证书</p>
-            <p>• 生产环境请部署到 HTTPS 域名</p>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  return <>{children}</>
-}
-
-function AppRoutes() {
-  const { hasVault, isUnlocked, isLoading } = useVault()
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-muted-foreground">加载中...</div>
-      </div>
-    )
-  }
-
-  // 没有保险库：只能去创建页
-  if (!hasVault) {
-    return (
-      <Routes>
-        <Route path="/create" element={<CreateVaultPage />} />
-        <Route path="*" element={<Navigate to="/create" replace />} />
-      </Routes>
-    )
-  }
-
-  // 有保险库但未解锁：可以去解锁页或重置密码页
-  if (!isUnlocked) {
-    return (
-      <Routes>
-        <Route path="/unlock" element={<UnlockPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="*" element={<Navigate to="/unlock" replace />} />
-      </Routes>
-    )
-  }
-
-  // 已解锁：可访问主界面和设置
+  if (!window.crypto?.subtle)
+    return <div className="gate">请使用 HTTPS 或 localhost 打开 Vault2FA</div>
   return (
-    <Routes>
-      <Route path="/vault" element={<VaultPage />} />
-      <Route path="/settings" element={<SettingsPage />} />
-      <Route path="*" element={<Navigate to="/vault" replace />} />
-    </Routes>
+    <BrowserRouter>
+      <VaultProvider>
+        <RoutesBySession />
+      </VaultProvider>
+    </BrowserRouter>
   )
 }
-
-function App() {
-  return (
-    <CryptoCheck>
-      <BrowserRouter>
-        <VaultProvider>
-          <AppRoutes />
-        </VaultProvider>
-      </BrowserRouter>
-    </CryptoCheck>
-  )
-}
-
-export default App

@@ -13,111 +13,129 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_DEV_API_TARGET || 'http://localhost:3000'
 
   return {
-  plugins: [
-    react(),
-    tailwindcss(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icons.svg'],
-      manifest: {
-        name: 'Vault2FA',
-        short_name: 'Vault2FA',
-        description: '自托管、端到端加密、可同步的两步验证管理器',
-        theme_color: '#0066ff',
-        background_color: '#0066ff',
-        display: 'standalone',
-        orientation: 'portrait',
-        scope: '/',
-        start_url: '/',
-        icons: [
-          {
-            src: '/icon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: '/icon-maskable-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-cache',
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
+        manifest: {
+          name: 'Vault2FA',
+          short_name: 'Vault2FA',
+          description: '自托管、端到端加密、可同步的两步验证管理器',
+          theme_color: '#1954ff',
+          background_color: '#ffffff',
+          display: 'standalone',
+          orientation: 'portrait',
+          scope: '/',
+          start_url: '/',
+          icons: [
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            {
+              src: '/icon-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/icon-maskable-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          navigateFallbackDenylist: [/^\/api\//, /^\/health/],
+          globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+          runtimeCaching: [
+            {
+              urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith('/api/brand-assets/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'vault2fa-brand-images',
+                cacheableResponse: { statuses: [200] },
+                expiration: { maxEntries: 384, maxAgeSeconds: 60 * 60 * 24 * 60 },
               },
             },
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+      }),
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+      },
+    },
+    build: {
+      // 提高 chunk 大小警告阈值（默认 500KB）
+      chunkSizeWarningLimit: 1000,
+      // 生产构建时移除 console 和 debugger
+      minify: 'terser',
+      terserOptions: {
+        compress: {
+          drop_console: true,
+          drop_debugger: true,
+        },
+      },
+      rollupOptions: {
+        output: {
+          // 手动分割代码
+          manualChunks: (id: string) => {
+            // React 核心库
+            if (id.includes('node_modules')) {
+              if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom')) {
+                return 'react-vendor'
+              }
+              // UI 组件库
+              if (
+                id.includes('lucide-react') ||
+                id.includes('class-variance-authority') ||
+                id.includes('clsx') ||
+                id.includes('tailwind-merge')
+              ) {
+                return 'ui-vendor'
+              }
+              // 加密库
+              if (id.includes('hash-wasm') || id.includes('otpauth')) {
+                return 'crypto-vendor'
+              }
+              // 二维码相关
+              if (id.includes('qr-scanner') || id.includes('qrcode')) {
+                return 'qr-vendor'
+              }
+            }
           },
-        ],
-      },
-    }),
-  ],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
-  },
-  build: {
-    // 提高 chunk 大小警告阈值（默认 500KB）
-    chunkSizeWarningLimit: 1000,
-    // 生产构建时移除 console 和 debugger
-    minify: 'terser',
-    terserOptions: {
-      compress: {
-        drop_console: true,
-        drop_debugger: true,
-      },
-    },
-    rollupOptions: {
-      output: {
-        // 手动分割代码
-        manualChunks: (id: string) => {
-          // React 核心库
-          if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom')) {
-              return 'react-vendor'
-            }
-            // UI 组件库
-            if (id.includes('lucide-react') || id.includes('class-variance-authority') ||
-                id.includes('clsx') || id.includes('tailwind-merge')) {
-              return 'ui-vendor'
-            }
-            // 加密库
-            if (id.includes('hash-wasm') || id.includes('otpauth')) {
-              return 'crypto-vendor'
-            }
-            // 二维码相关
-            if (id.includes('qr-scanner') || id.includes('qrcode')) {
-              return 'qr-vendor'
-            }
-          }
         },
       },
     },
-  },
-  server: {
-    port: 5555,
-    host: '0.0.0.0', // 允许局域网访问
-    allowedHosts: ['vault2fa.656.indevs.in'],
-    proxy: {
-      '/api': {
-        target: apiTarget,
-        changeOrigin: true,
+    server: {
+      port: 5555,
+      host: env.VITE_DEV_HOST || '127.0.0.1',
+      allowedHosts: env.VITE_ALLOWED_HOSTS?.split(',')
+        .map((host) => host.trim())
+        .filter(Boolean),
+      proxy: {
+        '/api': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
       },
     },
-  },
-}
+  }
 })

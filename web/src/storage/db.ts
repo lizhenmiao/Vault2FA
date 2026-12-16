@@ -3,7 +3,7 @@
  *
  * 数据库名：2fa-vault
  * 存储：
- * - vault: 存储加密的 vault 数据（单条记录）
+ * - vault: 按用户 ID 区分密文缓存，保留旧版单条记录供导入
  */
 
 const DB_NAME = '2fa-vault'
@@ -56,6 +56,10 @@ export async function getItem<T>(key: string): Promise<T | null> {
       reject(new Error(`读取数据失败: ${key}`))
     }
 
+    transaction.onabort = () => {
+      db.close()
+      reject(transaction.error)
+    }
     transaction.oncomplete = () => {
       db.close()
     }
@@ -73,16 +77,17 @@ export async function setItem<T>(key: string, value: T): Promise<void> {
     const store = transaction.objectStore(STORE_NAME)
     const request = store.put({ id: key, value })
 
-    request.onsuccess = () => {
-      resolve()
-    }
-
     request.onerror = () => {
       reject(new Error(`写入数据失败: ${key}`))
     }
 
+    transaction.onabort = () => {
+      db.close()
+      reject(transaction.error)
+    }
     transaction.oncomplete = () => {
       db.close()
+      resolve()
     }
   })
 }
@@ -98,41 +103,17 @@ export async function removeItem(key: string): Promise<void> {
     const store = transaction.objectStore(STORE_NAME)
     const request = store.delete(key)
 
-    request.onsuccess = () => {
-      resolve()
-    }
-
     request.onerror = () => {
       reject(new Error(`删除数据失败: ${key}`))
     }
 
+    transaction.onabort = () => {
+      db.close()
+      reject(transaction.error)
+    }
     transaction.oncomplete = () => {
       db.close()
-    }
-  })
-}
-
-/**
- * 清空 IndexedDB（用于退出登录）
- */
-export async function clearAll(): Promise<void> {
-  const db = await openDB()
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite')
-    const store = transaction.objectStore(STORE_NAME)
-    const request = store.clear()
-
-    request.onsuccess = () => {
       resolve()
-    }
-
-    request.onerror = () => {
-      reject(new Error('清空数据失败'))
-    }
-
-    transaction.oncomplete = () => {
-      db.close()
     }
   })
 }

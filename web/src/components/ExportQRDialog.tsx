@@ -41,14 +41,13 @@ export function ExportQRDialog({ open, onOpenChange, account }: ExportQRDialogPr
 
         await QRCode.toCanvas(canvasRef.current!, uri, {
           width: 300,
-          margin: 2,
+          margin: 4,
           color: {
             dark: '#000000',
             light: '#FFFFFF',
           },
         })
       } catch (err) {
-        console.error('生成二维码失败:', err)
         setError(err instanceof Error ? err.message : '生成二维码失败')
       }
     }
@@ -69,15 +68,13 @@ export function ExportQRDialog({ open, onOpenChange, account }: ExportQRDialogPr
   if (!account) return null
 
   return (
-    <BaseModal open={open} onClose={() => onOpenChange(false)}>
+    <BaseModal open={open} closing={!open} onClose={() => onOpenChange(false)}>
       <BaseModalHeader>
         <BaseModalTitle className="flex items-center gap-2">
           <QrCodeIcon className="h-5 w-5" />
           导出二维码
         </BaseModalTitle>
-        <BaseModalDescription>
-          扫描此二维码可将账户导入其他 2FA 应用
-        </BaseModalDescription>
+        <BaseModalDescription>扫描此二维码可将账户导入其他 2FA 应用</BaseModalDescription>
       </BaseModalHeader>
 
       <div className="space-y-4">
@@ -89,14 +86,12 @@ export function ExportQRDialog({ open, onOpenChange, account }: ExportQRDialogPr
 
         {/* 二维码 */}
         <div className="flex justify-center bg-white p-4 rounded-lg">
-          <canvas ref={canvasRef} />
+          <canvas ref={canvasRef} style={{ maxWidth: '100%', height: 'auto' }} />
         </div>
 
         {/* 错误提示 */}
         {error && (
-          <div className="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-md">
-            {error}
-          </div>
+          <div className="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-md">{error}</div>
         )}
 
         {/* 警告 */}

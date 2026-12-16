@@ -13,7 +13,14 @@ import type { ParsedOTPAuthURI } from './types'
  */
 export function parseOTPAuthURI(uri: string): ParsedOTPAuthURI {
   try {
-    const otp = URI.parse(uri)
+    const value = uri.trim()
+    const params = new URL(value).searchParams
+    if (
+      params.getAll('secret').length !== 1 ||
+      ['algorithm', 'period', 'digits'].some((key) => params.getAll(key).length > 1)
+    )
+      throw Error('缺少密钥或参数重复')
+    const otp = URI.parse(value)
 
     // 验证类型（目前仅支持 TOTP）
     if (!(otp instanceof TOTP)) {
@@ -22,17 +29,25 @@ export function parseOTPAuthURI(uri: string): ParsedOTPAuthURI {
 
     // 提取必需字段
     const secret = otp.secret.base32
-    if (!secret) {
+    if (!secret || !/^[A-Z2-7]+$/.test(secret)) {
       throw new Error('缺少 secret 参数')
     }
 
     const label = otp.label || '未命名账户'
-    const issuer = otp.issuer || extractIssuerFromLabel(label)
+    const issuer = params.get('issuer') || otp.issuer || extractIssuerFromLabel(label)
 
     // 提取可选字段（带默认值）
     const algorithm = normalizeAlgorithm(otp.algorithm)
     const digits = otp.digits || 6
-    const period = otp.period || 30
+    const period = otp.period
+    if (
+      !Number.isSafeInteger(period) ||
+      period < 1 ||
+      !Number.isSafeInteger(digits) ||
+      digits < 6 ||
+      digits > 10
+    )
+      throw Error('验证码周期或位数不支持')
 
     return {
       issuer,
@@ -43,11 +58,11 @@ export function parseOTPAuthURI(uri: string): ParsedOTPAuthURI {
       period,
       type: 'totp',
     }
-  } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`解析 otpauth URI 失败: ${error.message}`)
-    }
-    throw new Error('解析 otpauth URI 失败: 未知错误')
+  } catch (cause) {
+    throw new Error(
+      '解析 otpauth URI 失败，请使用有效的 TOTP 二维码或链接（支持 SHA1、SHA256、SHA512）',
+      { cause },
+    )
   }
 }
 
@@ -78,7 +93,7 @@ function normalizeAlgorithm(algorithm: string): 'SHA1' | 'SHA256' | 'SHA512' {
   if (normalized === 'SHA512' || normalized === 'SHA-512') {
     return 'SHA512'
   }
-  return 'SHA1' // 默认
+  throw Error('不支持的算法')
 }
 
 /**
@@ -119,5 +134,5 @@ export function generateOTPAuthURI(account: {
   const fullLabel = `${account.issuer}:${account.label}`
   const encodedLabel = encodeURIComponent(fullLabel)
 
-  return `otpauth://totp/${encodedLabel}?${params.toString()}`
+  return `otpauth://totp/${encodedLabel}?${params.toString().replaceAll('+', '%20')}`
 }

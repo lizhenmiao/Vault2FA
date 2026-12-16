@@ -1,0 +1,253 @@
+[
+  {
+    "id": "google",
+    "name": "Google",
+    "aliases": [
+      "google",
+      "Google Workspace",
+      "Gmail"
+    ],
+    "domains": [
+      "google.com",
+      "accounts.google.com"
+    ],
+    "url": "https://api.iconify.design/logos/google-icon.svg"
+  },
+  {
+    "id": "google-cloud",
+    "name": "Google Cloud",
+    "aliases": [
+      "google-cloud",
+      "Google Cloud",
+      "GCP",
+      "Google Cloud Platform"
+    ],
+    "domains": [
+      "cloud.google.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/google-cloud.svg"
+  },
+  {
+    "id": "aws",
+    "name": "AWS",
+    "aliases": [
+      "aws",
+      "Amazon Web Services",
+      "Amazon AWS",
+      "AWS IAM"
+    ],
+    "domains": [
+      "aws.amazon.com",
+      "console.aws.amazon.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/aws.svg"
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "aliases": [
+      "openai",
+      "Open AI",
+      "ChatGPT"
+    ],
+    "domains": [
+      "openai.com",
+      "chatgpt.com",
+      "platform.openai.com"
+    ],
+    "url": "https://api.iconify.design/logos/openai-icon.svg"
+  },
+  {
+    "id": "bitwarden",
+    "name": "Bitwarden",
+    "aliases": [
+      "bitwarden"
+    ],
+    "domains": [
+      "bitwarden.com",
+      "vault.bitwarden.com",
+      "vault.bitwarden.eu"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/bitwarden.svg"
+  },
+  {
+    "id": "qiniu",
+    "name": "七牛云",
+    "aliases": [
+      "qiniu",
+      "七牛云",
+      "七牛",
+      "Qiniu Cloud",
+      "Qiniu Kodo"
+    ],
+    "domains": [
+      "qiniu.com",
+      "qiniu.io",
+      "portal.qiniu.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/qiniu.svg"
+  },
+  {
+    "id": "tencentcloud",
+    "name": "腾讯云",
+    "aliases": [
+      "tencentcloud",
+      "腾讯云",
+      "腾讯云 COS",
+      "Tencent Cloud"
+    ],
+    "domains": [
+      "cloud.tencent.com",
+      "qcloud.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/tencentcloud.svg"
+  },
+  {
+    "id": "alibabacloud",
+    "name": "阿里云",
+    "aliases": [
+      "alibabacloud",
+      "阿里云",
+      "Alibaba Cloud",
+      "Aliyun"
+    ],
+    "domains": [
+      "aliyun.com",
+      "alibabacloud.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/alibaba-cloud.svg"
+  },
+  {
+    "id": "vultr",
+    "name": "Vultr",
+    "aliases": [
+      "vultr"
+    ],
+    "domains": [
+      "vultr.com",
+      "my.vultr.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/vultr.svg"
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "aliases": [
+      "github"
+    ],
+    "domains": [
+      "github.com"
+    ],
+    "url": "https://api.iconify.design/thesvg/github.svg"
+  },
+  {
+    "id": "gitlab",
+    "name": "GitLab",
+    "aliases": [
+      "gitlab"
+    ],
+    "domains": [
+      "gitlab.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/gitlab.svg"
+  },
+  {
+    "id": "microsoft",
+    "name": "Microsoft",
+    "aliases": [
+      "microsoft",
+      "微软",
+      "Microsoft 365",
+      "Azure",
+      "Outlook",
+      "Microsoft Account"
+    ],
+    "domains": [
+      "login.microsoftonline.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/microsoft.svg"
+  },
+  {
+    "id": "cloudflare",
+    "name": "Cloudflare",
+    "aliases": [
+      "cloudflare"
+    ],
+    "domains": [
+      "cloudflare.com",
+      "dash.cloudflare.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/cloudflare.svg"
+  },
+  {
+    "id": "wechat",
+    "name": "微信",
+    "aliases": [
+      "wechat",
+      "微信",
+      "Weixin"
+    ],
+    "domains": [],
+    "url": "https://api.iconify.design/thesvg-color/wechat.svg"
+  },
+  {
+    "id": "figma",
+    "name": "Figma",
+    "aliases": [
+      "figma"
+    ],
+    "domains": [
+      "figma.com"
+    ],
+    "url": "https://api.iconify.design/logos/figma.svg"
+  },
+  {
+    "id": "discord",
+    "name": "Discord",
+    "aliases": [
+      "discord"
+    ],
+    "domains": [
+      "discord.com",
+      "discordapp.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/discord.svg"
+  },
+  {
+    "id": "gitea",
+    "name": "Gitea",
+    "aliases": [
+      "gitea"
+    ],
+    "domains": [
+      "gitea.com",
+      "gitea.io"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/gitea.svg"
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "aliases": [
+      "anthropic",
+      "Claude"
+    ],
+    "domains": [
+      "anthropic.com",
+      "claude.ai"
+    ],
+    "url": "https://api.iconify.design/thesvg/anthropic.svg"
+  },
+  {
+    "id": "digitalocean",
+    "name": "DigitalOcean",
+    "aliases": [
+      "digitalocean",
+      "Digital Ocean"
+    ],
+    "domains": [
+      "digitalocean.com"
+    ],
+    "url": "https://api.iconify.design/thesvg-color/digitalocean.svg"
+  }
+]

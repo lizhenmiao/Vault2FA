@@ -2,6 +2,22 @@ import { describe, it, expect } from 'vitest'
 import { parseOTPAuthURI, isValidBase32Secret, generateOTPAuthURI } from '../parser'
 
 describe('otpauth URI 解析', () => {
+  it('正确保留发行方名称中的空格与加号', () => {
+    const uri = generateOTPAuthURI({
+      issuer: 'My + Service',
+      label: 'test',
+      secret: 'JBSWY3DPEHPK3PXP',
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+    })
+    expect(parseOTPAuthURI(uri).issuer).toBe('My + Service')
+  })
+  it('拒绝不支持的算法、异常位数与重复参数', () => {
+    for (const arg of ['algorithm=SHA224', 'digits=12', 'secret=JBSWY3DPEHPK3PXP', 'period=0']) {
+      expect(() => parseOTPAuthURI('otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&' + arg)).toThrow()
+    }
+  })
   it('应该正确解析标准 TOTP URI', () => {
     const uri = 'otpauth://totp/GitHub:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub'
     const parsed = parseOTPAuthURI(uri)

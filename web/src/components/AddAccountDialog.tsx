@@ -1,524 +1,312 @@
-import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/Label'
-import {
-  BaseModal,
-  BaseModalHeader,
-  BaseModalTitle,
-  BaseModalDescription,
-  BaseModalFooter,
-} from '@/components/ui/BaseModal'
-import { ToastNotification, useToast } from '@/components/ui/Toast'
-import { QRScannerFullscreen } from './QRScannerFullscreen'
-import { ImportProgressDialog } from './ImportProgressDialog'
-import { useVault } from '@/hooks/useVault'
-import {
-  parseOTPAuthURI,
-  createAccountFromParsed,
-  isValidBase32Secret,
-  generateUUID,
-  parseGoogleMigrationURI,
-  isGoogleMigrationURI,
-  filterActiveAccounts,
-} from '@/totp'
-import type { Account } from '@/totp/types'
+import { Input } from '@/components/ui/Input'
+import { FolderSelect, Select } from '@/components/ui/Select'
+import { useState, type FormEvent } from 'react'
 import { Camera } from 'lucide-react'
+import { BaseModal } from './ui/BaseModal'
+import { QRScannerFullscreen } from './QRScannerFullscreen'
+import { QRImageUpload } from './QRImageUpload'
+import { message, useVault } from '@/hooks/useVault'
+import { uniqueAccounts } from '@/crypto/records'
+import {
+  createAccountFromParsed,
+  isGoogleMigrationURI,
+  isValidBase32Secret,
+  parseOTPAuthURI,
+  type Account,
+} from '@/totp'
+import { parseMigrationPage } from '@/totp/migration'
+import { useBrandCatalog } from '@/hooks/brandCatalogContext'
+import { normalizeServiceDomain } from '@/utils/brand-icon'
 
-interface AddAccountDialogProps {
+/** 扫描与粘贴使用相同的解析流程，确认前不写入保险库。 */
+export function AccountEditor({
+  open,
+  account,
+  folder,
+  onClose,
+}: {
   open: boolean
-  onOpenChange: (open: boolean) => void
-}
-
-export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) {
-  const { addAccount, addAccountsBatch, accounts } = useVault()
-  const { toast, showToast, hideToast } = useToast()
-  const [mode, setMode] = useState<'uri' | 'manual'>('uri')
-  const [uri, setUri] = useState('')
-  const [issuer, setIssuer] = useState('')
-  const [label, setLabel] = useState('')
-  const [secret, setSecret] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
+  account?: Account
+  folder: string
+  onClose: () => void
+}) {
+  const { accounts, folders, updateAccount, addAccountsBatch } = useVault()
+  const { catalog } = useBrandCatalog()
+  const [manual, setManual] = useState(Boolean(account))
+  const [scan, setScan] = useState(false)
   const [error, setError] = useState('')
-  const [scannerOpen, setScannerOpen] = useState(false)
-
-  // 批量导入进度
-  const [importProgress, setImportProgress] = useState<{
-    total: number
-    current: number
-    currentName: string
-  } | null>(null)
-
-  const resetForm = () => {
+  const [uri, setUri] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<{ rows: Account[]; info: string }>()
+  const existingIcon = account?.brandIcon
+  const iconOptions = [
+    { value: 'auto', label: '自动匹配' },
+    { value: 'initial', label: '使用服务名称首字符' },
+    ...catalog.map((brand) => ({ value: 'catalog:' + brand.id, label: brand.name })),
+  ]
+  let iconValue = 'auto'
+  if (existingIcon?.mode === 'initial') iconValue = 'initial'
+  if (existingIcon?.mode === 'catalog') {
+    iconValue = 'catalog:' + existingIcon.id
+    if (!iconOptions.some((option) => option.value === iconValue)) {
+      iconOptions.push({ value: iconValue, label: '保留已选图标（暂不可用）' })
+    }
+  }
+  function reset() {
+    setError('')
     setUri('')
-    setIssuer('')
-    setLabel('')
-    setSecret('')
-    setError('')
-    setMode('uri')
-    setImportProgress(null)
+    setPreview(undefined)
   }
-
-  const handleClose = () => {
-    resetForm()
-    onOpenChange(false)
-  }
-
-  // 扫码成功后自动添加账户
-  const handleScan = async (data: string) => {
+  function parse(data: string) {
+    reset()
     try {
-      setIsLoading(true)
-
-      const trimmedUri = data.trim()
-      console.log('[扫码] 原始数据:', data)
-      console.log('[扫码] 裁剪后数据:', trimmedUri)
-
-      // 只检查活跃账户（排除已删除）
-      const activeAccounts = filterActiveAccounts(accounts)
-      console.log('[扫码] 活跃账户数:', activeAccounts.length, '总账户数:', accounts.length)
-
-      // 检测是否为 Google Authenticator 批量导出
-      if (isGoogleMigrationURI(trimmedUri)) {
-        console.log('[扫码] 检测到 Google 批量导出 URI')
-        const parsedAccounts = parseGoogleMigrationURI(trimmedUri)
-        console.log('[扫码] 解析到账户数量:', parsedAccounts.length)
-        console.log('[扫码] 解析结果:', parsedAccounts)
-
-        // 关闭扫码界面和添加对话框
-        setScannerOpen(false)
-        onOpenChange(false)
-
-        // 等待对话框关闭动画完成
-        await new Promise(resolve => setTimeout(resolve, 100))
-
-        const accountsToAdd: Account[] = []
-        let skippedCount = 0
-
-        // 初始化进度
-        setImportProgress({
-          total: parsedAccounts.length,
-          current: 0,
-          currentName: '',
-        })
-
-        // 批量处理所有账户（先收集，不立即同步）
-        for (let i = 0; i < parsedAccounts.length; i++) {
-          const parsed = parsedAccounts[i]
-          console.log('[扫码] 处理账户:', parsed)
-          const account = createAccountFromParsed(parsed)
-          console.log('[扫码] 创建账户对象:', account)
-
-          // 更新进度
-          setImportProgress({
-            total: parsedAccounts.length,
-            current: i + 1,
-            currentName: account.issuer,
-          })
-
-          // 检查重复（只检查活跃账户）
-          const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-          console.log('[扫码] 是否重复:', isDuplicate, 'secret:', account.secret)
-
-          if (isDuplicate) {
-            skippedCount++
-          } else {
-            accountsToAdd.push(account)
-          }
-
-          // 给用户一点时间看到进度
-          await new Promise(resolve => setTimeout(resolve, 100))
-        }
-
-        // 统一添加所有账户（只同步一次）
-        if (accountsToAdd.length > 0) {
-          console.log('[扫码] 批量添加账户:', accountsToAdd.length)
-          await addAccountsBatch(accountsToAdd)
-        }
-
-        setImportProgress(null)
-        console.log('[扫码] 批量添加完成, 成功:', accountsToAdd.length, '跳过:', skippedCount)
-
-        // 成功提示
-        if (accountsToAdd.length > 0 && skippedCount > 0) {
-          showToast({ type: 'success', message: `成功添加 ${accountsToAdd.length} 个账户，跳过 ${skippedCount} 个重复` })
-        } else if (accountsToAdd.length > 0) {
-          showToast({ type: 'success', message: `成功添加 ${accountsToAdd.length} 个账户` })
-        } else {
-          showToast({ type: 'warning', message: `所有账户已存在，跳过添加` })
-        }
-        handleClose()
-        return
-      }
-
-      // 标准单账户 URI
-      console.log('[扫码] 检测到标准单账户 URI')
-      const parsed = parseOTPAuthURI(trimmedUri)
-      console.log('[扫码] 解析结果:', parsed)
-
-      const account = createAccountFromParsed(parsed)
-      console.log('[扫码] 创建账户对象:', account)
-
-      // 检查重复（只检查活跃账户）
-      const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-      console.log('[扫码] 是否重复:', isDuplicate, 'secret:', account.secret)
-
-      if (isDuplicate) {
-        showToast({ type: 'warning', message: '该账户已存在，跳过添加' })
-        handleClose()
-        return
-      }
-
-      await addAccount(account)
-      console.log('[扫码] 添加成功')
-      showToast({ type: 'success', message: '添加成功' })
-      handleClose()
-    } catch (error) {
-      console.error('[扫码] 错误:', error)
-      showToast({ type: 'error', message: error instanceof Error ? error.message : '扫码添加失败' })
-    } finally {
-      setIsLoading(false)
+      const raw = data.trim()
+      const page = isGoogleMigrationURI(raw)
+        ? parseMigrationPage(raw)
+        : { accounts: [parseOTPAuthURI(raw)], size: 1, index: 0, skipped: 0 }
+      const rows = uniqueAccounts(accounts, page.accounts.map(createAccountFromParsed))
+      const parts: string[] = []
+      if (page.size > 1)
+        parts.push('第 ' + (page.index + 1) + ' / ' + page.size + ' 张，请逐张导入')
+      if (page.skipped) parts.push('跳过 ' + page.skipped + ' 个非 TOTP 账户')
+      if (!rows.length) throw Error('账户已存在，请检查后换一个二维码')
+      if (page.accounts.length !== rows.length)
+        parts.push('已跳过 ' + (page.accounts.length - rows.length) + ' 个重复账户')
+      setPreview({ rows, info: parts.join(' · ') })
+    } catch (e) {
+      setError(message(e))
     }
   }
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (!manual && !preview) {
+      parse(uri)
+      return
+    }
+    const form = new FormData(e.currentTarget)
+    const field = (k: string) => String(form.get(k) ?? '').trim()
+    setBusy(true)
     setError('')
-    setIsLoading(true)
-
     try {
-      // 只检查活跃账户（排除已删除）
-      const activeAccounts = filterActiveAccounts(accounts)
-      console.log('[手动输入] 活跃账户数:', activeAccounts.length, '总账户数:', accounts.length)
-
-      if (mode === 'uri') {
-        // 从 URI 解析
-        console.log('[手动输入-URI] 开始处理')
-        if (!uri.trim()) {
-          throw new Error('请输入 otpauth URI')
-        }
-
-        const trimmedUri = uri.trim()
-        console.log('[手动输入-URI] URI:', trimmedUri)
-
-        // 检测是否为 Google Authenticator 批量导出
-        if (isGoogleMigrationURI(trimmedUri)) {
-          console.log('[手动输入-URI] 检测到 Google 批量导出')
-          const parsedAccounts = parseGoogleMigrationURI(trimmedUri)
-          console.log('[手动输入-URI] 解析到账户数量:', parsedAccounts.length)
-          console.log('[手动输入-URI] 解析结果:', parsedAccounts)
-
-          // 先关闭当前对话框，避免遮挡进度弹窗
-          onOpenChange(false)
-
-          // 等待对话框关闭动画完成
-          await new Promise(resolve => setTimeout(resolve, 100))
-
-          const accountsToAdd: Account[] = []
-          let skippedCount = 0
-
-          // 初始化进度
-          setImportProgress({
-            total: parsedAccounts.length,
-            current: 0,
-            currentName: '',
-          })
-
-          // 批量处理所有账户（先收集，不立即同步）
-          for (let i = 0; i < parsedAccounts.length; i++) {
-            const parsed = parsedAccounts[i]
-            const account = createAccountFromParsed(parsed)
-            console.log('[手动输入-URI] 处理账户:', account)
-
-            // 更新进度
-            setImportProgress({
-              total: parsedAccounts.length,
-              current: i + 1,
-              currentName: account.issuer,
-            })
-
-            // 检查重复（只检查活跃账户）
-            const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-            console.log('[手动输入-URI] 是否重复:', isDuplicate, 'secret:', account.secret)
-
-            if (isDuplicate) {
-              skippedCount++
-            } else {
-              accountsToAdd.push(account)
-            }
-
-            // 给用户一点时间看到进度
-            await new Promise(resolve => setTimeout(resolve, 100))
-          }
-
-          // 统一添加所有账户（只同步一次）
-          if (accountsToAdd.length > 0) {
-            console.log('[手动输入-URI] 批量添加账户:', accountsToAdd.length)
-            await addAccountsBatch(accountsToAdd)
-          }
-
-          setImportProgress(null)
-          console.log('[手动输入-URI] 批量完成, 成功:', accountsToAdd.length, '跳过:', skippedCount)
-
-          // 成功提示
-          if (accountsToAdd.length > 0 && skippedCount > 0) {
-            showToast({ type: 'success', message: `成功添加 ${accountsToAdd.length} 个账户，跳过 ${skippedCount} 个重复` })
-          } else if (accountsToAdd.length > 0) {
-            showToast({ type: 'success', message: `成功添加 ${accountsToAdd.length} 个账户` })
-          } else {
-            showToast({ type: 'warning', message: `所有账户已存在，跳过添加` })
-          }
-          handleClose()
-          return
-        }
-
-        // 标准单账户 URI
-        console.log('[手动输入-URI] 标准单账户 URI')
-        const parsed = parseOTPAuthURI(trimmedUri)
-        console.log('[手动输入-URI] 解析结果:', parsed)
-
-        const account = createAccountFromParsed(parsed)
-        console.log('[手动输入-URI] 创建账户:', account)
-
-        // 检查重复（只检查活跃账户）
-        const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-        console.log('[手动输入-URI] 是否重复:', isDuplicate, 'secret:', account.secret)
-        console.log('[手动输入-URI] 活跃账户 secrets:', activeAccounts.map(a => ({ id: a.id, issuer: a.issuer, secret: a.secret })))
-
-        if (isDuplicate) {
-          showToast({ type: 'warning', message: '该账户已存在，跳过添加' })
-          handleClose()
-          return
-        }
-
-        await addAccount(account)
-        console.log('[手动输入-URI] 添加成功')
-        showToast({ type: 'success', message: '添加成功' })
-      } else {
-        // 手动输入
-        console.log('[手动输入-表单] 开始处理')
-        console.log('[手动输入-表单] issuer:', issuer, 'label:', label, 'secret:', secret)
-
-        if (!issuer.trim() || !secret.trim()) {
-          throw new Error('发行方和密钥为必填项')
-        }
-
-        const cleanSecret = secret.trim().toUpperCase().replace(/\s+/g, '')
-        console.log('[手动输入-表单] 清理后 secret:', cleanSecret)
-
-        if (!isValidBase32Secret(cleanSecret)) {
-          throw new Error('密钥格式错误（需要 Base32 编码，至少 16 个字符）')
-        }
-
-        const account: Account = {
-          id: generateUUID(),
-          issuer: issuer.trim(),
-          label: label.trim() || issuer.trim(),
-          secret: cleanSecret,
-          algorithm: 'SHA1',
-          digits: 6,
-          period: 30,
-          type: 'totp',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          deletedAt: null,
-        }
-
-        console.log('[手动输入-表单] 创建账户:', account)
-
-        // 检查重复（只检查活跃账户）
-        const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-        console.log('[手动输入-表单] 是否重复:', isDuplicate, 'secret:', account.secret)
-        console.log('[手动输入-表单] 活跃账户 secrets:', activeAccounts.map(a => ({ id: a.id, issuer: a.issuer, secret: a.secret })))
-
-        if (isDuplicate) {
-          showToast({ type: 'warning', message: '该账户已存在，跳过添加' })
-          handleClose()
-          return
-        }
-
-        await addAccount(account)
-        console.log('[手动输入-表单] 添加成功')
-        showToast({ type: 'success', message: '添加成功' })
+      const website = field('serviceDomain')
+      const serviceDomain = normalizeServiceDomain(website)
+      if (website && !serviceDomain)
+        throw Error('请输入有效的网站域名，例如 console.aws.amazon.com')
+      const icon = field('brandIcon')
+      const brandIcon: Account['brandIcon'] =
+        icon === 'initial'
+          ? { mode: 'initial' }
+          : icon.startsWith('catalog:')
+            ? { mode: 'catalog', id: icon.slice('catalog:'.length) }
+            : undefined
+      const extra = {
+        folder: field('folder'),
+        alias: field('alias'),
+        note: field('note'),
+        serviceDomain: serviceDomain || undefined,
+        brandIcon,
+        tags: field('tags')
+          .split(/[，,\s]+/)
+          .filter(Boolean),
       }
-
-      handleClose()
-    } catch (error) {
-      console.error('[手动输入] 错误:', error)
-      showToast({ type: 'error', message: error instanceof Error ? error.message : '添加失败' })
+      if (manual) {
+        const issuer = field('issuer'),
+          label = field('label') || issuer,
+          secret = field('secret').replace(/\s/g, '').toUpperCase()
+        if (!issuer || (!isValidBase32Secret(secret) && secret !== account?.secret))
+          throw Error('请输入服务名和有效的 Base32 密钥')
+        if (account) await updateAccount(account.id, { issuer, label, secret, ...extra })
+        else
+          await addAccountsBatch([
+            {
+              ...createAccountFromParsed({
+                issuer,
+                label,
+                secret,
+                algorithm: 'SHA1',
+                period: 30,
+                digits: 6,
+                type: 'totp',
+              }),
+              ...extra,
+            },
+          ])
+      } else if (preview) {
+        await addAccountsBatch(preview.rows.map((v) => ({ ...v, ...extra })))
+      }
+      onClose()
+    } catch (e) {
+      setError(message(e))
     } finally {
-      setIsLoading(false)
+      setBusy(false)
     }
   }
-
   return (
     <>
-      {/* 添加账户表单对话框（扫码时隐藏） */}
-      <BaseModal open={open && !scannerOpen} onClose={handleClose}>
-        <BaseModalHeader>
-          <BaseModalTitle>添加账户</BaseModalTitle>
-          <BaseModalDescription>
-            从 otpauth URI 或手动输入信息添加新的两步验证账户
-          </BaseModalDescription>
-        </BaseModalHeader>
-
-        <form onSubmit={handleSubmit}>
-            {/* 模式切换 */}
-            <div className="flex gap-2 mb-4">
+      <BaseModal open={open && !scan} closing={!open && !scan} onClose={onClose}>
+        <form className="fields" autoComplete="off" onSubmit={submit}>
+          <h2>{account ? '编辑账户' : preview ? '确认导入' : '添加账户'}</h2>
+          {!account && !preview && (
+            <div className="seg">
               <Button
+                variant="plain"
                 type="button"
-                variant={mode === 'uri' ? 'default' : 'outline'}
-                onClick={() => setMode('uri')}
-                disabled={isLoading}
-                className="flex-1"
+                aria-pressed={!manual}
+                onClick={() => {
+                  reset()
+                  setManual(false)
+                }}
               >
-                URI 导入
+                扫码或链接
               </Button>
               <Button
+                variant="plain"
                 type="button"
-                variant={mode === 'manual' ? 'default' : 'outline'}
-                onClick={() => setMode('manual')}
-                disabled={isLoading}
-                className="flex-1"
+                aria-pressed={manual}
+                onClick={() => {
+                  reset()
+                  setManual(true)
+                }}
               >
                 手动输入
               </Button>
             </div>
-
-            {/* URI 模式：扫码为主，粘贴为备选 */}
-            {mode === 'uri' && (
-              <div className="space-y-5">
-                {/* 主方式：放大的相机扫码按钮 */}
-                <button
-                  type="button"
-                  onClick={() => setScannerOpen(true)}
-                  disabled={isLoading}
-                  className="w-full flex flex-col items-center justify-center gap-3 py-8 rounded-lg border-2 border-dashed border-border hover:border-primary hover:bg-accent/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <div className="flex items-center justify-center w-16 h-16 rounded-full bg-primary/10">
-                    <Camera className="h-8 w-8 text-primary" />
-                  </div>
-                  <div className="text-center">
-                    <p className="text-sm font-medium">扫描二维码</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      实时扫码或从相册选择
+          )}
+          {manual ? (
+            <>
+              <Label>
+                服务名称
+                <Input name="issuer" required defaultValue={account?.issuer} placeholder="GitHub" />
+              </Label>
+              <Label>
+                邮箱或账号
+                <Input name="label" defaultValue={account?.label} placeholder="name@example.com" />
+              </Label>
+              <Label>
+                密钥
+                <Input
+                  type="password"
+                  name="secret"
+                  required
+                  defaultValue={account?.secret}
+                  autoComplete="new-password"
+                  placeholder="Base32"
+                />
+              </Label>
+            </>
+          ) : preview ? (
+            <>
+              <div className="preview">
+                {preview.rows.map((a) => (
+                  <div key={a.id}>
+                    <strong>{a.issuer}</strong>
+                    <p>
+                      {a.label} · {a.algorithm} · {a.digits} 位 · {a.period} 秒
                     </p>
                   </div>
-                </button>
-
-                {/* 分隔线 */}
-                <div className="flex items-center gap-3">
-                  <div className="flex-1 h-px bg-border" />
-                  <span className="text-xs text-muted-foreground">或粘贴链接</span>
-                  <div className="flex-1 h-px bg-border" />
-                </div>
-
-                {/* 备选方式：手动粘贴 URI */}
-                <div className="space-y-2">
-                  <Input
-                    id="uri"
-                    placeholder="otpauth://totp/..."
-                    value={uri}
-                    onChange={(e) => setUri(e.target.value)}
-                    disabled={isLoading}
-                    className="font-mono text-xs"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    支持标准 otpauth:// 链接和 Google Authenticator 批量导出链接
-                  </p>
-                </div>
+                ))}
               </div>
-            )}
-
-            {/* 手动输入模式 */}
-            {mode === 'manual' && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="issuer">
-                    发行方 <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    id="issuer"
-                    placeholder="GitHub"
-                    value={issuer}
-                    onChange={(e) => setIssuer(e.target.value)}
-                    disabled={isLoading}
-                    autoFocus
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="label">标签（可选）</Label>
-                  <Input
-                    id="label"
-                    placeholder="user@example.com"
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    disabled={isLoading}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="secret">
-                    密钥 <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    id="secret"
-                    placeholder="JBSWY3DPEHPK3PXP"
-                    value={secret}
-                    onChange={(e) => setSecret(e.target.value)}
-                    disabled={isLoading}
-                    className="font-mono"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Base32 编码的密钥（通常在二维码下方显示）
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* 错误提示 */}
-            {error && (
-              <div className="mt-4 text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-md">
-                {error}
-              </div>
-            )}
-
-            {/* 底部按钮 */}
-            <BaseModalFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleClose}
-                disabled={isLoading}
-              >
-                取消
+              {preview.info && <p>{preview.info}</p>}
+              <Button variant="link" type="button" onClick={reset}>
+                重新识别
               </Button>
-              <Button type="submit" disabled={isLoading}>
-                {isLoading ? '添加中...' : '添加'}
-              </Button>
-            </BaseModalFooter>
-          </form>
+            </>
+          ) : (
+            <>
+              <div className="scanChoices">
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="scan"
+                  disabled={busy}
+                  onClick={() => setScan(true)}
+                >
+                  <Camera />
+                  扫描二维码
+                </Button>
+                <QRImageUpload onScan={parse} onError={setError} pending={setBusy} />
+              </div>
+              <Label>
+                验证器链接
+                <Input
+                  required
+                  type="password"
+                  autoComplete="off"
+                  value={uri}
+                  onChange={(e) => setUri(e.target.value)}
+                  placeholder="otpauth:// 或 Google Authenticator 导出链接"
+                />
+              </Label>
+            </>
+          )}
+          {(manual || preview) && (
+            <>
+              <Label>
+                文件夹
+                <FolderSelect name="folder" folders={folders} folder={account?.folder ?? folder} />
+              </Label>
+              {(!preview || preview.rows.length === 1) && (
+                <>
+                  <Label>
+                    别名
+                    <Input
+                      name="alias"
+                      placeholder="例如，公司主账号"
+                      defaultValue={account?.alias}
+                    />
+                  </Label>
+                  <Label>
+                    网站域名
+                    <Input
+                      name="serviceDomain"
+                      placeholder="可选，例如 console.aws.amazon.com"
+                      defaultValue={account?.serviceDomain}
+                      autoComplete="off"
+                      maxLength={253}
+                    />
+                  </Label>
+                  <Label>
+                    服务图标
+                    <Select
+                      label="服务图标"
+                      name="brandIcon"
+                      options={iconOptions}
+                      defaultValue={iconValue}
+                    />
+                  </Label>
+                </>
+              )}
+              <Label>
+                标签
+                <Input
+                  name="tags"
+                  placeholder="用空格分隔"
+                  defaultValue={account?.tags?.join(' ')}
+                />
+              </Label>
+              <Label>
+                备注
+                <Input name="note" defaultValue={account?.note} />
+              </Label>
+            </>
+          )}
+          {error && <span role="alert">{error}</span>}
+          <Button variant="primary" disabled={busy}>
+            {busy
+              ? '处理中…'
+              : account
+                ? '保存'
+                : manual
+                  ? '添加'
+                  : preview
+                    ? '确认添加 ' + preview.rows.length + ' 个账户'
+                    : '解析链接'}
+          </Button>
+        </form>
       </BaseModal>
-
-      {/* 批量导入进度弹窗（独立显示） */}
-      {importProgress && (
-        <ImportProgressDialog
-          open={!!importProgress}
-          total={importProgress.total}
-          current={importProgress.current}
-          currentName={importProgress.currentName}
-        />
-      )}
-
-      {/* Toast 通知 */}
-      <ToastNotification toast={toast} onClose={hideToast} />
-
-      {/* 全屏扫码（独立渲染，Dialog 外部） */}
-      <QRScannerFullscreen
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onScan={handleScan}
-      />
+      {scan && open && <QRScannerFullscreen onScan={parse} onClose={() => setScan(false)} />}
     </>
   )
 }

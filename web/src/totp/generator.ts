@@ -47,11 +47,7 @@ export function getRemainingSeconds(period: number = 30): number {
  * @param window - 时间窗口（允许前后 N 个时间步，默认 1）
  * @returns 是否验证通过
  */
-export function verifyTOTP(
-  account: Account,
-  token: string,
-  window: number = 1
-): boolean {
+export function verifyTOTP(account: Account, token: string, window: number = 1): boolean {
   const totp = new TOTP({
     issuer: account.issuer,
     label: account.label,
@@ -72,9 +68,7 @@ export function verifyTOTP(
  * @param accounts - 账户列表
  * @returns 账户 ID 到验证码的映射
  */
-export function generateBatchTOTP(
-  accounts: Account[]
-): Map<string, TOTPToken> {
+export function generateBatchTOTP(accounts: Account[]): Map<string, TOTPToken> {
   const results = new Map<string, TOTPToken>()
 
   for (const account of accounts) {
@@ -83,8 +77,9 @@ export function generateBatchTOTP(
       try {
         const token = generateTOTP(account)
         results.set(account.id, token)
-      } catch (error) {
-        console.error(`生成验证码失败 [${account.issuer}]: ${error}`)
+      } catch {
+        // 跳过无效项，不向控制台输出账户信息。
+        continue
       }
     }
   }

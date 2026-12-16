@@ -1,24 +1,31 @@
-import * as React from 'react'
+import type { ComponentProps } from 'react'
+import { Check } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
-export interface InputProps
-  extends React.InputHTMLAttributes<HTMLInputElement> {}
+type InputProps = Omit<ComponentProps<'input'>, 'type'> & {
+  type?: 'text' | 'password' | 'email' | 'search' | 'file'
+}
 
-const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    )
-  }
-)
-Input.displayName = 'Input'
+/** 统一输入外观，保留表单校验、自动填充和文件选择能力。 */
+export function Input({ className, type = 'text', ...props }: InputProps) {
+  return <input type={type} className={cn('fieldInput', className)} {...props} />
+}
 
-export { Input }
+/** 账户列表的多选标记与表单复选框使用相同的勾选样式。 */
+export function CheckMark({ checked }: { checked?: boolean }) {
+  return (
+    <span aria-hidden="true" className="checkMark" data-checked={checked}>
+      <Check />
+    </span>
+  )
+}
+
+/** 保留 required、空格键和标签点击行为，自定义可见的勾选标记。 */
+export function Checkbox(props: Omit<ComponentProps<'input'>, 'type'>) {
+  return (
+    <span className="checkControl">
+      <input {...props} type="checkbox" />
+      <CheckMark />
+    </span>
+  )
+}

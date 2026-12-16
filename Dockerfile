@@ -1,7 +1,7 @@
 # 多阶段构建 Dockerfile
 
 # 阶段 1: 构建前端
-FROM node:20-alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 
 WORKDIR /app/web
 COPY web/package*.json ./
@@ -10,7 +10,7 @@ COPY web/ ./
 RUN npm run build
 
 # 阶段 2: 构建后端
-FROM golang:alpine AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:alpine AS backend-builder
 
 WORKDIR /app/server
 COPY server/go.mod server/go.sum ./
@@ -22,7 +22,10 @@ RUN go mod download
 COPY server/ ./
 COPY --from=frontend-builder /app/web/dist ./static
 
-RUN go build -o vault2fa main.go
+# 在构建机上交叉编译，共享前端构建结果和 Go 依赖。
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o vault2fa main.go
 
 # 阶段 3: 运行时镜像
 FROM alpine:latest
@@ -35,8 +38,12 @@ WORKDIR /app
 # 复制二进制文件
 COPY --from=backend-builder /app/server/vault2fa .
 
-# 创建数据目录和日志目录
-RUN mkdir -p /app/data /app/logs
+# 在挂载的数据目录保存品牌图标，兼容未显式设置目录的 Compose。
+ENV BRAND_ICON_DIR=/app/data/brand-icons
+RUN mkdir -p /app/data/brand-icons && chown nobody:nobody /app/data /app/data/brand-icons
+
+# 使用非特权用户运行
+USER nobody
 
 # 暴露端口
 EXPOSE 3000
