@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/Label'
 import { Select } from '@/components/ui/Select'
 import { useBrandCatalog } from '@/hooks/brandCatalogContext'
 import { useOverlay } from '@/hooks/useOverlay'
+import { usePendingAction } from '@/hooks/usePendingAction'
 import { useToast } from '@/hooks/useToast'
 import { message, useVault } from '@/hooks/useVault'
 import { brandAssetURL, type BrandSourceKind, type ManagedBrand } from '@/utils/brand-icon'
@@ -41,7 +42,7 @@ export function BrandCatalogPage() {
   const [filter, setFilter] = useState<IconFilter>('all')
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const [busy, setBusy] = useState('')
+  const { busy, perform } = usePendingAction()
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
 
   const load = useEffectEvent(() =>
@@ -80,8 +81,10 @@ export function BrandCatalogPage() {
 
   async function saveSources(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
-    setBusy('sources')
+    await perform('sources', saveAllowedHosts)
+  }
+
+  async function saveAllowedHosts() {
     try {
       const saved = await request<string[]>('admin/brand-sources', 'PUT', {
         hosts: hosts.split(/[,，\s]+/).filter(Boolean),
@@ -92,14 +95,10 @@ export function BrandCatalogPage() {
       notify('已更新允许的图片来源')
     } catch (e) {
       notify(message(e), true)
-    } finally {
-      setBusy('')
     }
   }
 
   async function refreshIcon(brand: ManagedBrand) {
-    if (busy) return
-    setBusy(brand.id)
     setRowErrors((errors) => ({ ...errors, [brand.id]: '' }))
     try {
       const saved = await request<ManagedBrand>(
@@ -115,8 +114,6 @@ export function BrandCatalogPage() {
       // 使用服务端最新的版本号和失败时间，便于继续编辑或再次刷新。
       const latest = await request<ManagedBrand[]>('admin/brand-icons').catch(() => null)
       if (latest) setEntries(latest)
-    } finally {
-      setBusy('')
     }
   }
 
@@ -211,7 +208,8 @@ export function BrandCatalogPage() {
                       variant="link"
                       aria-label={'刷新 ' + brand.name}
                       disabled={Boolean(busy)}
-                      onClick={() => void refreshIcon(brand)}
+                      loading={busy === brand.id}
+                      onClick={() => void perform(brand.id, () => refreshIcon(brand))}
                     >
                       {busy === brand.id ? '刷新中…' : '刷新'}
                     </Button>
@@ -248,6 +246,7 @@ export function BrandCatalogPage() {
             variant="secondary"
             type="submit"
             disabled={!entries || Boolean(busy) || hosts === hostsSaved}
+            loading={busy === 'sources'}
           >
             {busy === 'sources' ? '保存中…' : '保存来源'}
           </Button>

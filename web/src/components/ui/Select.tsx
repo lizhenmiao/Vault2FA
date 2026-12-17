@@ -73,16 +73,19 @@ export function FolderSelect({
   folders,
   name,
   folder = '',
+  disabled,
 }: {
   folders: string[]
   name: string
   folder?: string
+  disabled?: boolean
 }) {
   return (
     <Select
       label="文件夹"
       name={name}
       defaultValue={folder}
+      disabled={disabled}
       options={[{ value: '', label: '未分类' }, ...folders.map((f) => ({ value: f, label: f }))]}
     />
   )

@@ -30,7 +30,7 @@ export function SettingsPage() {
   const [mode, setMode] = useState(() => localStorage.getItem('theme') ?? 'auto')
   const [devices, setDevices] = useState<Device[]>()
   const transfer = useOverlay<boolean>()
-  const { toast, notify, busy, perform } = useSettingsAction()
+  const { toast, notify, busy, pending, perform } = useSettingsAction()
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const fetchDevices = useEffectEvent(() => request<Device[]>('devices'))
@@ -114,8 +114,8 @@ export function SettingsPage() {
           >
             导出本机加密备份
           </Button>
-          <Button variant="link" disabled={busy} onClick={() => void perform(sync, '同步完成')}>
-            立即同步
+          <Button variant="link" disabled={busy} loading={pending === 'sync'} onClick={() => void perform(sync, '同步完成', 'sync')}>
+            {pending === 'sync' ? '正在同步…' : '立即同步'}
           </Button>
         </div>
       </section>
@@ -149,24 +149,25 @@ export function SettingsPage() {
               <Button
                 variant="link"
                 disabled={busy}
+                loading={pending === d.id}
                 onClick={() =>
                   void perform(async () => {
                     await request('devices/' + d.id, 'DELETE')
                     setDevices((list) => list?.filter((device) => device.id !== d.id))
-                  }, '已撤销该设备的登录会话')
+                  }, '已撤销该设备的登录会话', d.id)
                 }
               >
-                撤销
+                {pending === d.id ? '撤销中…' : '撤销'}
               </Button>
             )}
           </div>
         ))}
         <div className="line">
-          <Button variant="secondary" onClick={() => void logout()}>
-            退出登录
+          <Button variant="secondary" disabled={busy} loading={pending === 'logout'} onClick={() => void perform(() => logout(), '', 'logout')}>
+            {pending === 'logout' ? '正在退出…' : '退出登录'}
           </Button>
-          <Button variant="link" onClick={() => void logout(true)}>
-            退出所有设备
+          <Button variant="link" disabled={busy} loading={pending === 'logout-all'} onClick={() => void perform(() => logout(true), '', 'logout-all')}>
+            {pending === 'logout-all' ? '正在退出…' : '退出所有设备'}
           </Button>
         </div>
       </section>
@@ -186,7 +187,7 @@ export function SettingsPage() {
               })
               form.reset()
               setDevices((list) => list?.filter((device) => device.current))
-            }, '登录密码已更新')
+            }, '登录密码已更新', 'password')
           }}
         >
           <Input
@@ -206,8 +207,8 @@ export function SettingsPage() {
             autoComplete="new-password"
             placeholder="新登录密码，至少 10 个字符"
           />
-          <Button variant="secondary" disabled={busy}>
-            保存新密码
+          <Button variant="secondary" disabled={busy} loading={pending === 'password'}>
+            {pending === 'password' ? '保存中…' : '保存新密码'}
           </Button>
         </form>
       </section>

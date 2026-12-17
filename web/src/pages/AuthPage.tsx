@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { Label } from '@/components/ui/Label'
 import { Input, Checkbox } from '@/components/ui/Input'
 import { useEffect, useState, type FormEvent } from 'react'
+import { usePendingAction } from '@/hooks/usePendingAction'
 import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { Brand } from '@/components/Brand'
 import { api, type User, type Policy } from '@/sync/api'
@@ -17,7 +18,7 @@ export function AuthPage() {
   const [mode, setMode] = useState<Mode>(user ? 'unlock' : 'login')
   const [policy, setPolicy] = useState<Policy>()
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy, perform: run } = usePendingAction()
   const [pending, setPending] = useState<{ code: string; finish: () => Promise<void> }>()
   const creating = mode === 'register',
     recovering = mode === 'recover'
@@ -34,16 +35,15 @@ export function AuthPage() {
     setError('')
     setMode(next)
   }
-  async function perform(action: () => Promise<void>) {
-    setBusy(true)
-    setError('')
-    try {
-      await action()
-    } catch (e) {
-      setError(message(e))
-    } finally {
-      setBusy(false)
-    }
+  function perform(action: () => Promise<void>) {
+    return run('处理中…', async () => {
+      setError('')
+      try {
+        await action()
+      } catch (e) {
+        setError(message(e))
+      }
+    })
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -98,13 +98,13 @@ export function AuthPage() {
               <Checkbox required />
               我已保存恢复码
             </Label>
-            <Button variant="primary" disabled={busy}>
-              确认并完成{creating ? '注册' : '重置'}
+            <Button variant="primary" loading={Boolean(busy)}>
+              {busy || (creating ? '确认并完成注册' : '确认并完成重置')}
             </Button>
             <Button
               variant="plain"
               type="button"
-              disabled={busy}
+              disabled={Boolean(busy)}
               onClick={() => {
                 setPending(undefined)
                 setError('')
@@ -182,9 +182,9 @@ export function AuthPage() {
                 <Input name="confirm" type="password" autoComplete="off" required />
               </Label>
             )}
-            <Button variant="primary" disabled={busy}>
-              {busy ? '处理中…' : titles[mode]}
-              <ArrowRight size={17} />
+            <Button variant="primary" loading={Boolean(busy)}>
+              {busy || titles[mode]}
+              {!busy && <ArrowRight size={17} />}
             </Button>
             <div className="spread">
               {user ? (
@@ -192,7 +192,7 @@ export function AuthPage() {
                   <Button
                     variant="link"
                     type="button"
-                    disabled={busy}
+                    disabled={Boolean(busy)}
                     onClick={() => change(recovering ? 'unlock' : 'recover')}
                   >
                     {recovering ? '返回解锁' : '忘记主密码'}
@@ -200,7 +200,7 @@ export function AuthPage() {
                   <Button
                     variant="link"
                     type="button"
-                    disabled={busy}
+                    disabled={Boolean(busy)}
                     onClick={() => void perform(() => logout())}
                   >
                     退出登录
@@ -211,7 +211,7 @@ export function AuthPage() {
                   <Button
                     variant="link"
                     type="button"
-                    disabled={busy}
+                    disabled={Boolean(busy)}
                     onClick={() => change(creating ? 'login' : 'register')}
                   >
                     {creating ? '已有账号，去登录' : '注册新账号'}

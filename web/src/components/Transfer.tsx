@@ -3,6 +3,7 @@ import { Label } from '@/components/ui/Label'
 import { Input, Checkbox } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { useState, type FormEvent } from 'react'
+import { usePendingAction } from '@/hooks/usePendingAction'
 import { BaseModal } from './ui/BaseModal'
 import { message, useVault } from '@/hooks/useVault'
 import { readBackup, uniqueAccounts, type Contents } from '@/crypto/records'
@@ -14,19 +15,22 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
   const [preview, setPreview] = useState<Contents>()
   const [skipped, setSkipped] = useState(0)
   const [selected, setSelected] = useState<number[]>([])
-  const [busy, setBusy] = useState(false)
+  const { busy, perform } = usePendingAction()
   const [error, setError] = useState('')
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    void perform(preview ? '导入中…' : '解密中…', () => importBackup(form))
+  }
+
+  async function importBackup(form: FormData) {
     setError('')
-    setBusy(true)
     try {
       if (preview) {
         const rows = preview.accounts.filter((_, i) => selected.includes(i))
         const count = await addAccountsBatch(rows, preview.folders)
         close(count)
       } else {
-        const form = new FormData(e.currentTarget)
         const file = form.get('backup') as File
         if (file?.size > 16 * 1024 * 1024) throw Error('文件过大')
         const value = source === 'local' ? await loadVault() : JSON.parse(await file.text())
@@ -43,8 +47,6 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
       }
     } catch (e) {
       setError(e instanceof SyntaxError ? '无法识别 JSON 文件' : message(e))
-    } finally {
-      setBusy(false)
     }
   }
   return (
@@ -114,7 +116,7 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
                 {row.issuer} · {row.label} {row.deletedAt ? '（已删除）' : ''}
               </Label>
             ))}
-            <Button variant="plain" type="button" onClick={() => setPreview(undefined)}>
+            <Button variant="plain" type="button" disabled={Boolean(busy)} onClick={() => setPreview(undefined)}>
               重新选择
             </Button>
           </>
@@ -122,9 +124,10 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
         {error && <span role="alert">{error}</span>}
         <Button
           variant="primary"
-          disabled={busy || Boolean(preview && !selected.length && !preview.folders.length)}
+          disabled={Boolean(preview && !selected.length && !preview.folders.length)}
+          loading={Boolean(busy)}
         >
-          {busy ? '处理中…' : preview ? '确认导入' : '解密并预览'}
+          {busy || (preview ? '确认导入' : '解密并预览')}
         </Button>
       </form>
     </BaseModal>

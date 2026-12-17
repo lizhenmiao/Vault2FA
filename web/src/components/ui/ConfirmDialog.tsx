@@ -1,65 +1,80 @@
-import { BaseModal, BaseModalHeader, BaseModalTitle, BaseModalDescription, BaseModalFooter } from './BaseModal'
+import { useState } from 'react'
+import { usePendingAction } from '@/hooks/usePendingAction'
+import { message } from '@/hooks/useVault'
+import {
+  BaseModal,
+  BaseModalDescription,
+  BaseModalFooter,
+  BaseModalHeader,
+  BaseModalTitle,
+} from './BaseModal'
 import { Button } from './Button'
 
 interface ConfirmDialogProps {
   open: boolean
+  closing?: boolean
   onOpenChange: (open: boolean) => void
   title: string
   description?: string
   confirmText?: string
+  pendingText?: string
   cancelText?: string
   variant?: 'default' | 'destructive'
   onConfirm: () => void | Promise<void>
 }
 
-/**
- * 确认对话框组件
- *
- * 替代原生 confirm()，提供更好的视觉效果和自定义能力
- *
- * 用法：
- * ```tsx
- * const [confirmOpen, setConfirmOpen] = useState(false)
- *
- * <ConfirmDialog
- *   open={confirmOpen}
- *   onOpenChange={setConfirmOpen}
- *   title="确定要退出吗？"
- *   description="本地数据将被清除，但云端数据不受影响。"
- *   confirmText="退出"
- *   variant="destructive"
- *   onConfirm={handleLogout}
- * />
- * ```
- */
+/** 确认后执行异步操作，失败时保留弹窗和错误提示。 */
 export function ConfirmDialog({
   open,
+  closing,
   onOpenChange,
   title,
   description,
   confirmText = '确定',
+  pendingText = '处理中…',
   cancelText = '取消',
   variant = 'default',
   onConfirm,
 }: ConfirmDialogProps) {
-  const handleConfirm = async () => {
-    await onConfirm()
-    onOpenChange(false)
+  const { busy, perform } = usePendingAction()
+  const [error, setError] = useState('')
+  const close = () => {
+    if (!busy) onOpenChange(false)
+  }
+  function confirm() {
+    void perform(pendingText, async () => {
+      setError('')
+      try {
+        await onConfirm()
+        onOpenChange(false)
+      } catch (error) {
+        setError(message(error))
+      }
+    })
   }
 
   return (
-    <BaseModal open={open} onClose={() => onOpenChange(false)}>
+    <BaseModal open={open} closing={closing} onClose={close} hideCloseButton={Boolean(busy)}>
       <BaseModalHeader>
         <BaseModalTitle>{title}</BaseModalTitle>
-        {description && <BaseModalDescription>{description}</BaseModalDescription>}
+        {description && (
+          <div className="break-words">
+            <BaseModalDescription>{description}</BaseModalDescription>
+          </div>
+        )}
       </BaseModalHeader>
+      {error && (
+        <p className="break-words text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
 
       <BaseModalFooter>
-        <Button variant="outline" onClick={() => onOpenChange(false)}>
+        <Button variant="outline" onClick={close} disabled={Boolean(busy)}>
           {cancelText}
         </Button>
-        <Button variant={variant} onClick={handleConfirm}>
-          {confirmText}
+        <Button variant={variant} loading={Boolean(busy)} onClick={confirm}>
+          {busy || confirmText}
         </Button>
       </BaseModalFooter>
     </BaseModal>

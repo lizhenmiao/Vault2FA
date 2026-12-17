@@ -215,6 +215,45 @@ func TestIsolation(t *testing.T) {
 	if len(mine.Items) != 1 || mine.Revision != 2 || !mine.Header.valid() {
 		t.Fatal("增量同步失败")
 	}
+	// 两个用户可以拥有相同的条目 ID，清空只影响当前用户和已确认的版本。
+	item := d.Items["one"]
+	call(b, "PUT", "vault", delta{Revision: 1, Items: map[string]box{"one": item, "foreign": item}}, 200, nil)
+	call(a, "PUT", "vault", delta{Revision: 2, Items: map[string]box{
+		"keep": item, "folders": item, "second": item, "third": item,
+	}}, 200, nil)
+	call(a, "PUT", "vault", pushRequest{delta: delta{Revision: 3}, Purge: []string{"folders"}}, 400, nil)
+	call(a, "PUT", "vault", pushRequest{delta: delta{Revision: 3}, Purge: []string{"one", "foreign"}}, 409, nil)
+	call(a, "PUT", "vault", pushRequest{delta: delta{Revision: 2}, Purge: []string{"one"}}, 409, nil)
+	var revision int64
+	call(a, "PUT", "vault", pushRequest{delta: delta{Revision: 3}, Purge: []string{"one"}}, 200, &revision)
+	if revision != 4 {
+		t.Fatalf("单条永久删除后版本应为 4，收到 %d", revision)
+	}
+	call(a, "GET", "vault?after=3", nil, 409, nil)
+	var replacement pullResult
+	call(a, "GET", "vault?after=3&acceptFull=1", nil, 200, &replacement)
+	if !replacement.Full || replacement.Revision != 4 || len(replacement.Items) != 4 || replacement.Items["keep"] != item || replacement.Items["one"] != (box{}) {
+		t.Fatal("跨过永久删除的设备必须收到完整快照，且不能再次收到已删除的密文")
+	}
+	call(a, "PUT", "vault", pushRequest{delta: delta{Revision: 4}, Purge: []string{"second", "third"}}, 200, &revision)
+	if revision != 5 {
+		t.Fatalf("批量永久删除后版本应为 5，收到 %d", revision)
+	}
+	call(a, "PUT", "vault", delta{Revision: 4, Items: map[string]box{"second": item}}, 409, nil)
+	var full delta
+	call(a, "GET", "vault?after=0", nil, 200, &full)
+	if len(full.Items) != 2 || full.Items["keep"] != item || full.Items["folders"] != item {
+		t.Fatal("清空回收站后应保留正常条目与文件夹")
+	}
+	var current pullResult
+	call(a, "GET", "vault?after=5&acceptFull=1", nil, 200, &current)
+	if current.Full || current.Revision != 5 || len(current.Items) != 0 {
+		t.Fatal("已同步的设备应继续使用增量同步")
+	}
+	call(b, "GET", "vault?after=0", nil, 200, &other)
+	if len(other.Items) != 2 || other.Items["one"] != item || other.Revision != 2 {
+		t.Fatal("永久删除影响了其他用户的数据")
+	}
 	call(&client{user: b.user, cookie: a.cookie}, "PUT", "vault", d, 401, nil)
 	call(a, "PUT", "admin/users/"+b.ID, map[string]bool{"disabled": true}, 200, nil)
 	call(b, "GET", "vault?after=0", nil, 401, nil)

@@ -23,7 +23,7 @@ const REGISTRATION_OPTIONS = [
 /** 在设置分区管理注册策略、邀请码及普通用户的登录状态。 */
 export function UserManagementPage() {
   const { request } = useVault()
-  const { busy, perform, toast } = useSettingsAction()
+  const { busy, pending, perform, toast } = useSettingsAction()
   const [users, setUsers] = useState<PlatformUser[]>()
   const [policy, setPolicy] = useState<Policy>()
   const [inviteCode, setInviteCode] = useState('')
@@ -83,22 +83,24 @@ export function UserManagementPage() {
                     await request('admin/policy', 'PUT', { mode })
                     setPolicy({ ...policy, mode })
                     setInviteCode('')
-                  }, '注册策略已设为' + label)
+                  }, '注册策略已设为' + label, 'policy')
                 }
               />
             </Label>
+            {pending === 'policy' && <p role="status">正在保存注册策略…</p>}
             {policy.mode === 'invite' && (
               <div className="registrationInvite">
                 <Button
                   variant="secondary"
                   disabled={busy}
+                  loading={pending === 'invite'}
                   onClick={() =>
                     void perform(async () => {
                       setInviteCode(await request<string>('admin/invite', 'POST'))
-                    }, '一次性邀请码已生成')
+                    }, '一次性邀请码已生成', 'invite')
                   }
                 >
-                  生成一次性邀请码
+                  {pending === 'invite' ? '生成中…' : '生成一次性邀请码'}
                 </Button>
                 {inviteCode && (
                   <Label>
@@ -126,6 +128,7 @@ export function UserManagementPage() {
                   <Button
                     variant="link"
                     disabled={busy}
+                    loading={pending === user.id}
                     onClick={() =>
                       void perform(
                         async () => {
@@ -138,10 +141,11 @@ export function UserManagementPage() {
                           )
                         },
                         user.disabled ? '账号已启用' : '账号已停用，登录会话已撤销',
+                        user.id,
                       )
                     }
                   >
-                    {user.disabled ? '启用' : '停用并撤销会话'}
+                    {pending === user.id ? '处理中…' : user.disabled ? '启用' : '停用并撤销会话'}
                   </Button>
                 )}
               </li>

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Image } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { usePendingAction } from '@/hooks/usePendingAction'
 import { Checkbox, Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/Label'
 import { Select } from '@/components/ui/Select'
@@ -67,7 +68,7 @@ export function BrandIconEditor({
   const [selected, setSelected] = useState(0)
   const [stored, setStored] = useState('')
   const [file, setFile] = useState<File>()
-  const [busy, setBusy] = useState('')
+  const { busy, perform: run } = usePendingAction()
   const [error, setError] = useState('')
   const chosen = candidates[selected]
   const sourceChanged = !brand || kind !== brand.sourceKind || url.trim() !== brand.sourceURL
@@ -75,17 +76,15 @@ export function BrandIconEditor({
     ? pngDataURL(chosen.data)
     : stored || (brand?.enabled && brandAssetURL(brand)) || undefined
 
-  async function perform(label: string, action: () => Promise<void>) {
-    if (busy) return
-    setError('')
-    setBusy(label)
-    try {
-      await action()
-    } catch (e) {
-      setError(message(e))
-    } finally {
-      setBusy('')
-    }
+  function perform(label: string, action: () => Promise<void>) {
+    return run(label, async () => {
+      setError('')
+      try {
+        await action()
+      } catch (e) {
+        setError(message(e))
+      }
+    })
   }
 
   function changeSource(value: BrandSourceKind) {
@@ -107,10 +106,10 @@ export function BrandIconEditor({
   }
 
   function loadPreview(location = url) {
-    setCandidates([])
-    setSelected(0)
-    if (kind !== 'upload') setURL(location)
     void perform('获取预览中…', async () => {
+      setCandidates([])
+      setSelected(0)
+      if (kind !== 'upload') setURL(location)
       if (kind === 'upload' && !file) throw Error('请先选择图片')
       const data = file && kind === 'upload' ? await readIconFile(file) : undefined
       setCandidates(
@@ -212,8 +211,9 @@ export function BrandIconEditor({
               variant="secondary"
               onClick={search}
               disabled={Boolean(busy) || !query.trim()}
+              loading={busy === '搜索中…'}
             >
-              搜索图标
+              {busy === '搜索中…' ? busy : '搜索图标'}
             </Button>
             {matches && (
               <div className="brandSearchResults">
@@ -277,14 +277,16 @@ export function BrandIconEditor({
             variant="secondary"
             disabled={Boolean(busy) || (kind === 'upload' ? !file : !url.trim())}
             onClick={() => loadPreview()}
+            loading={busy === '获取预览中…'}
           >
-            获取预览
+            {busy === '获取预览中…' ? busy : '获取预览'}
           </Button>
           {brand && !brand.enabled && brand.version && !stored && !chosen && (
             <Button
               type="button"
               variant="link"
               disabled={Boolean(busy)}
+              loading={busy === '读取缓存中…'}
               onClick={() =>
                 void perform('读取缓存中…', async () => {
                   const data = await request<string>('admin/brand-icons/' + brand.id + '/preview')
@@ -292,7 +294,7 @@ export function BrandIconEditor({
                 })
               }
             >
-              查看已保存图片
+              {busy === '读取缓存中…' ? busy : '查看已保存图片'}
             </Button>
           )}
         </div>
@@ -317,10 +319,9 @@ export function BrandIconEditor({
           <Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           在保险库中启用
         </Label>
-        {busy && <p role="status">{busy}</p>}
         {error && <p role="alert">{error}</p>}
-        <Button variant="primary" type="submit" disabled={Boolean(busy)}>
-          保存图标
+        <Button variant="primary" type="submit" disabled={Boolean(busy)} loading={busy === '保存中…'}>
+          {busy === '保存中…' ? busy : '保存图标'}
         </Button>
       </form>
     </BaseModal>

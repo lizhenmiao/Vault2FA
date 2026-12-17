@@ -436,6 +436,13 @@ nav hr {
 .account.highlight {
   --bg: var(--hover);
 }
+.trashActions {
+  display: flex;
+  align-items: center;
+}
+.trashAccount .rowMain {
+  grid-template-columns: 42px minmax(0, 1fr) minmax(0, 0.55fr);
+}
 .rowMain {
   flex: 1;
   min-width: 0;
@@ -1038,7 +1045,10 @@ label:not(.spread) > :is(.fieldInput, .fieldSelect) {
 .cards .folderName {
   display: none;
 }
-.cards .account > .icon {
+.cards .trashAccount .rowMain {
+  grid-template-columns: 40px minmax(0, 1fr) 76px;
+}
+.cards .account > :is(.icon, .trashActions) {
   position: absolute;
   right: 16px;
   top: 15px;
@@ -1213,8 +1223,12 @@ label:not(.spread) > :is(.fieldInput, .fieldSelect) {
     font-size: 23px;
     line-height: 1.2;
   }
-  .account > .icon {
+  .account > .icon,
+  .trashActions > .icon {
     width: 32px;
+  }
+  .trashAccount .rowMain {
+    grid-template-columns: 36px minmax(0, 1fr);
   }
   .cards {
     grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
@@ -1225,7 +1239,10 @@ label:not(.spread) > :is(.fieldInput, .fieldSelect) {
     grid-template-columns: 34px minmax(0, 1fr) 36px;
     gap: 9px 10px;
   }
-  .cards .account > .icon {
+  .cards .trashAccount .rowMain {
+    grid-template-columns: 34px minmax(0, 1fr) 64px;
+  }
+  .cards .account > :is(.icon, .trashActions) {
     right: 12px;
     top: 10px;
   }

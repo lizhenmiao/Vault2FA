@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import { CheckMark } from '@/components/ui/Input'
 import { useMemo } from 'react'
-import { Check, Copy, Ellipsis, Folder, Star, Undo2 } from 'lucide-react'
+import { Check, Copy, Ellipsis, Folder, Star, Trash2, Undo2 } from 'lucide-react'
 import { generateTOTP, type Account } from '@/totp'
 import { ServiceIcon } from '@/components/ServiceIcon'
 
@@ -16,6 +16,9 @@ interface Props {
   more: () => void
   copy: (value: string) => void
   restore: () => void
+  restoring: boolean
+  actionsDisabled: boolean
+  purge: () => void
 }
 
 /** 仅在时间步变化时重新计算令牌，每秒刷新倒计时。 */
@@ -37,6 +40,9 @@ export function AccountRow({
   more,
   copy,
   restore,
+  restoring,
+  actionsDisabled,
+  purge,
 }: Props) {
   const remaining = a.period - (now % a.period)
   const step = Math.floor(now / a.period)
@@ -47,7 +53,7 @@ export function AccountRow({
     else if (!a.deletedAt) copy(codeFor(a))
   }
   return (
-    <div className={'account' + (copied || focused || checked ? ' highlight' : '')}>
+    <div className={'account' + (a.deletedAt ? ' trashAccount' : '') + (copied || focused || checked ? ' highlight' : '')}>
       <Button
         variant="plain"
         className="rowMain"
@@ -105,9 +111,21 @@ export function AccountRow({
       </Button>
       {!selecting &&
         (a.deletedAt ? (
-          <Button variant="icon" onClick={restore} aria-label="恢复">
-            <Undo2 />
-          </Button>
+          <div className="trashActions">
+            <Button variant="icon" onClick={restore} aria-label="恢复" title="恢复" disabled={actionsDisabled} loading={restoring}>
+              <Undo2 />
+            </Button>
+            <Button
+              variant="icon"
+              onClick={purge}
+              aria-label={'永久删除 ' + a.label}
+              title="永久删除"
+              className="text-destructive"
+              disabled={actionsDisabled}
+            >
+              <Trash2 />
+            </Button>
+          </div>
         ) : (
           <Button variant="icon" className="more" aria-label={'更多操作 ' + a.label} onClick={more}>
             <Ellipsis />

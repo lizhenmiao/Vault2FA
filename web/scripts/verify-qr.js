@@ -32,6 +32,13 @@ try {
   const snapshot = { revision: 1, items: {} }
   let writes = 0,
     leaked = false
+  let nextWrite
+  function pauseNextWrite(status = 200) {
+    const started = Promise.withResolvers()
+    const finished = Promise.withResolvers()
+    nextWrite = { status, started, finished }
+    return { started: started.promise, release: finished.resolve }
+  }
   await page.route('**/api/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname
@@ -59,7 +66,15 @@ try {
     }
     if (path === '/api/vault' && req.method() === 'PUT') {
       writes++
+      if (nextWrite) {
+        const { status, started, finished } = nextWrite
+        nextWrite = undefined
+        started.resolve()
+        await finished.promise
+        if (status !== 200) return route.fulfill({ status, json: { error: '请同步后重试' } })
+      }
       Object.assign(snapshot.items, data.items)
+      for (const id of data.purge ?? []) delete snapshot.items[id]
       return route.fulfill({ json: ++snapshot.revision })
     }
     if (path === '/api/vault') return route.fulfill({ json: snapshot })
@@ -183,6 +198,67 @@ try {
   assert.equal(await page.locator('.account').count(), 4)
   assert.equal(leaked, false)
   console.log('已验证图片识别、异常和重复码、批量迁移、权限拒绝、模拟视频流、相机释放及密文提交')
+
+  await button('导航')
+  await button('新建文件夹')
+  const modal = page.getByRole('dialog')
+  await modal.getByRole('textbox', { name: '名称' }).fill('回归测试文件夹')
+  const failedFolder = pauseNextWrite(409)
+  await button('确认')
+  await failedFolder.started
+  const creatingFolder = modal.getByRole('button', { name: '创建中…' })
+  await creatingFolder.waitFor()
+  assert.equal(await creatingFolder.isDisabled(), true)
+  await modal.locator('form').evaluate((form) => form.requestSubmit())
+  await page.keyboard.press('Escape')
+  assert.equal(await modal.isVisible(), true)
+  failedFolder.release()
+  await modal.getByText('请同步后重试', { exact: true }).waitFor()
+  assert.equal(writes, 4)
+  await button('确认')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(writes, 5)
+
+  const go = async (name) => {
+    await button('导航')
+    await page.locator('aside').getByRole('button', { name }).first().click()
+  }
+  await go('全部账户')
+  for (const issuer of ['Google', 'Work', 'Home']) {
+    await page.locator('.account').filter({ hasText: issuer }).getByRole('button', { name: /更多操作/ }).click()
+    await button('移入回收站')
+    await modal.getByRole('button', { name: '删除', exact: true }).click()
+    await modal.waitFor({ state: 'hidden' })
+  }
+  await go('回收站')
+  assert.equal(await page.locator('.account').count(), 3)
+  const permanentDelete = page.locator('.account').filter({ hasText: 'Google' }).getByRole('button', { name: /永久删除/ })
+  await permanentDelete.click()
+  await button('取消')
+  assert.equal(writes, 8)
+  await permanentDelete.click()
+  const pausedDelete = pauseNextWrite()
+  await modal.getByRole('button', { name: '永久删除', exact: true }).click()
+  await pausedDelete.started
+  const deleting = modal.getByRole('button', { name: '删除中…' })
+  await deleting.waitFor()
+  assert.equal(await deleting.isDisabled(), true)
+  pausedDelete.release()
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(writes, 9)
+  assert.equal(await page.locator('.account').count(), 2)
+
+  await page.getByRole('searchbox', { name: '搜索账户' }).fill('Work')
+  await button('清空回收站')
+  await modal.getByText('将永久删除回收站中的 2 个账户。', { exact: false }).waitFor()
+  await modal.getByRole('button', { name: '清空回收站', exact: true }).click()
+  await modal.waitFor({ state: 'hidden' })
+  await page.getByRole('searchbox', { name: '搜索账户' }).clear()
+  await show('回收站为空')
+  assert.equal(writes, 10)
+  assert.equal(Object.keys(snapshot.items).length, 2)
+  assert.equal(leaked, false)
+  console.log('已验证创建文件夹的加载、防重复提交和失败重试，以及回收站永久删除和清空')
   await verifySettings(page)
 } finally {
   await browser.close()

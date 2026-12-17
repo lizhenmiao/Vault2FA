@@ -239,8 +239,8 @@ export function useStateMachine() {
     }
   }, [lock, user])
 
-  /** 每次只提交变化的条目，服务端确认版本后再更新本地视图。 */
-  async function save(changes: Account[], folders?: string[]) {
+  /** 服务端确认版本后，再更新当前会话和本机密文快照。 */
+  async function writeChanges(changes: Account[], folders?: string[], purge: string[] = []) {
     const prev = snapshot.current,
       secret = key.current
 
@@ -251,18 +251,40 @@ export function useStateMachine() {
     try {
       const items = await encodeChanges(secret, changes, folders)
       if (current !== generation.current) throw Error('保险库已锁定')
-      const revision = await request<number>('vault', 'PUT', { revision: prev.revision, items })
+      const revision = await request<number>('vault', 'PUT', {
+        revision: prev.revision,
+        items,
+        ...(purge.length ? { purge } : {}),
+      })
       if (current !== generation.current) return
       const rows = new Map(data.accounts.map((row) => [row.id, row]))
       changes.forEach((row) => rows.set(row.id, row))
+      const nextItems = { ...prev.items, ...items }
+      for (const id of purge) {
+        rows.delete(id)
+        delete nextItems[id]
+      }
       setData({ accounts: [...rows.values()], folders: folders ?? data.folders })
-      await remember(user, { ...prev, revision, items: { ...prev.items, ...items } })
+      await remember(user, { ...prev, revision, items: nextItems })
     } catch (e) {
       setStatus(message(e))
       throw e
     } finally {
       pending.current = false
     }
+  }
+
+  function save(changes: Account[], folders?: string[]) {
+    return writeChanges(changes, folders)
+  }
+
+  /** 仅删除本次确认且仍在回收站的账户，服务端版本检查防止并发恢复被覆盖。 */
+  async function purgeAccounts(ids: string[]) {
+    const trash = new Set(data.accounts.filter((row) => row.deletedAt).map((row) => row.id))
+    if (!ids.length || ids.some((id) => !trash.has(id))) {
+      throw Error('回收站内容已变化，请关闭弹窗后重新确认')
+    }
+    await writeChanges([], undefined, ids)
   }
 
   async function addAccountsBatch(incoming: Account[], extra: string[] = []) {
@@ -304,6 +326,7 @@ export function useStateMachine() {
     request,
     save,
     update,
+    purgeAccounts,
     rewrap,
     addAccountsBatch,
     ...data,

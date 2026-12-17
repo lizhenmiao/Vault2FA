@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { LoaderCircle } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
 const buttonVariants = cva(
@@ -33,25 +34,33 @@ type VaultVariant = 'primary' | 'secondary' | 'link' | 'square' | 'icon' | 'plai
 export type ButtonProps = React.ComponentPropsWithoutRef<'button'> &
   Omit<VariantProps<typeof buttonVariants>, 'variant'> & {
     variant?: VariantProps<typeof buttonVariants>['variant'] | VaultVariant
+    loading?: boolean
   }
 
 /** 统一处理保险库操作按钮、图标按钮和对话框按钮。 */
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => {
-    if (
+  ({ className, variant, size, loading, disabled, children, ...props }, ref) => {
+    const vaultStyle =
       variant === 'plain' ||
       variant === 'primary' ||
       variant === 'secondary' ||
       variant === 'link' ||
       variant === 'square' ||
       variant === 'icon'
-    ) {
-      return (
-        <button className={cn(variant !== 'plain' && variant, className)} ref={ref} {...props} />
-      )
-    }
+    const classes = vaultStyle
+      ? cn(variant !== 'plain' && variant, className)
+      : cn(buttonVariants({ variant, size, className }))
     return (
-      <button className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />
+      <button
+        className={classes}
+        ref={ref}
+        {...props}
+        disabled={disabled || loading}
+        aria-busy={loading || props['aria-busy']}
+      >
+        {loading && <LoaderCircle className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />}
+        {(!loading || (variant !== 'icon' && size !== 'icon')) && children}
+      </button>
     )
   },
 )

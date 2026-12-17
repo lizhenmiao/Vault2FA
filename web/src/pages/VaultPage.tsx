@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { message, useVault } from '@/hooks/useVault'
 import { useToast } from '@/hooks/useToast'
+import { usePendingAction } from '@/hooks/usePendingAction'
 import { useOverlay } from '@/hooks/useOverlay'
 import { searchAccounts, sortAccounts, generateTOTP, type Account } from '@/totp'
 import { Brand } from '@/components/Brand'
@@ -36,6 +37,7 @@ import { downloadBackup } from '@/storage/backup'
 import { Transfer } from '@/components/Transfer'
 import { ExportQRDialog } from '@/components/ExportQRDialog'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { DeleteAccountDialog } from '@/components/DeleteAccountDialog'
 
 const views = ['全部账户', '收藏', '最近使用', '回收站']
@@ -54,6 +56,13 @@ type Dialog =
   | 'sort'
 const colors = ['#225bff', '#8a4df2', '#ef8700', '#16a792']
 const layoutKey = 'vault-layout'
+const FORM_LOADING_TEXT: Partial<Record<Dialog, string>> = {
+  folder: '创建中…',
+  manage: '保存中…',
+  move: '移动中…',
+  tag: '添加中…',
+  batchDelete: '删除中…',
+}
 const syncTime = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit',
   day: '2-digit',
@@ -83,6 +92,11 @@ export function VaultPage() {
   const [id, setID] = useState('')
   const [copied, setCopied] = useState('')
   const { toast, notify } = useToast()
+  const { busy, perform } = usePendingAction()
+  const [actionError, setActionError] = useState<{ key?: number; text: string }>()
+  const trashDeletion = useOverlay<{ ids: string[]; name?: string }>()
+  const purgeTarget = trashDeletion.value
+  const formLoadingText = dialog && FORM_LOADING_TEXT[dialog]
   const [sort, setSort] = useState('name')
   const [cards, setCards] = useState(() => {
     try {
@@ -127,15 +141,23 @@ export function VaultPage() {
     setCursor(-1)
     close()
   }
-  async function run(fn: () => Promise<unknown>, success = '') {
-    try {
-      await fn()
-      close()
-      setPicked(null)
-      notify(success)
-    } catch (e) {
-      notify(message(e), true)
-    }
+  function run(action: string, fn: () => Promise<unknown>, success = '') {
+    return perform(action, async () => {
+      setActionError(undefined)
+      try {
+        await fn()
+        close()
+        setPicked(null)
+        notify(success)
+      } catch (e) {
+        const text = message(e)
+        setActionError({ key: dialogKey, text })
+        notify(text, true)
+      }
+    })
+  }
+  function closeUnlessBusy() {
+    if (!busy) close()
   }
   async function syncNow() {
     try {
@@ -164,7 +186,7 @@ export function VaultPage() {
   }, [copied])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialog || e.isComposing) return
+      if (dialog || purgeTarget || e.isComposing) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         input.current?.focus()
@@ -202,10 +224,10 @@ export function VaultPage() {
     </Button>
   )
   const selected = picked ?? []
-  const menu = (name: string, icon: ReactNode, fn: () => void) => (
-    <Button variant="plain" onClick={fn} className="menuItem">
-      {icon}
-      {name}
+  const menu = (name: string, icon: ReactNode, fn: () => void, loading = false) => (
+    <Button variant="plain" onClick={fn} className="menuItem" disabled={Boolean(busy)} loading={loading}>
+      {!loading && icon}
+      {loading ? '处理中…' : name}
     </Button>
   )
   return (
@@ -349,6 +371,18 @@ export function VaultPage() {
               <Pencil />
             </Button>
           )}
+          {view === 3 && scoped.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              className="ml-auto text-destructive"
+              disabled={Boolean(busy) || v.syncing}
+              onClick={() => trashDeletion.show({ ids: scoped.map((row) => row.id) })}
+            >
+              <Trash2 aria-hidden />
+              清空回收站
+            </Button>
+          )}
           <div className="line desktopTools">
             <Button
               variant="square"
@@ -387,11 +421,13 @@ export function VaultPage() {
                 {view === 3 ? (
                   <Button
                     variant="plain"
+                    loading={busy === 'restore-selected'}
+                    disabled={Boolean(busy)}
                     onClick={() =>
-                      void run(() => v.update(selected, { deletedAt: null }), '已恢复')
+                      void run('restore-selected', () => v.update(selected, { deletedAt: null }), '已恢复')
                     }
                   >
-                    恢复
+                    {busy === 'restore-selected' ? '恢复中…' : '恢复'}
                   </Button>
                 ) : (
                   <>
@@ -440,7 +476,10 @@ export function VaultPage() {
                     setDialog('menu')
                   }}
                   copy={(code) => void copy(a, code)}
-                  restore={() => void run(() => v.update([a.id], { deletedAt: null }), '已恢复')}
+                  restore={() => void run(a.id, () => v.update([a.id], { deletedAt: null }), '已恢复')}
+                  restoring={busy === a.id}
+                  actionsDisabled={Boolean(busy) || v.syncing}
+                  purge={() => trashDeletion.show({ ids: [a.id], name: a.issuer + ' · ' + a.label })}
                 />
               ))
             }
@@ -510,14 +549,37 @@ export function VaultPage() {
       {dialog === 'delete' && (
         <DeleteAccountDialog key={dialogKey} open={dialogOpen} account={target ?? null} onOpenChange={close} />
       )}
+      {purgeTarget && (
+        <ConfirmDialog
+          key={trashDeletion.key}
+          open={trashDeletion.open}
+          closing={!trashDeletion.open}
+          onOpenChange={trashDeletion.close}
+          title={purgeTarget.name ? '永久删除账户？' : '清空回收站？'}
+          description={
+            purgeTarget.name
+              ? `将永久删除「${purgeTarget.name}」。删除后无法从回收站恢复。`
+              : `将永久删除回收站中的 ${purgeTarget.ids.length} 个账户。删除后无法从回收站恢复。`
+          }
+          confirmText={purgeTarget.name ? '永久删除' : '清空回收站'}
+          pendingText={purgeTarget.name ? '删除中…' : '清空中…'}
+          variant="destructive"
+          onConfirm={async () => {
+            await v.purgeAccounts(purgeTarget.ids)
+            setPicked(null)
+            notify(purgeTarget.name ? '账户已永久删除' : '回收站已清空')
+          }}
+        />
+      )}
       {dialog === 'menu' && target && (
-        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={close} className="max-w-sm">
+        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={closeUnlessBusy} className="max-w-sm">
           <h2>{target.issuer}</h2>
           <p>{target.label}</p>
           {menu(
             target.favorite ? '取消收藏' : '加入收藏',
             <Star />,
-            () => void run(() => v.update([target.id], { favorite: !target.favorite })),
+            () => void run('favorite', () => v.update([target.id], { favorite: !target.favorite })),
+            busy === 'favorite',
           )}
           {menu('编辑账户', <Pencil />, () => setDialog('edit'))}
           {menu('导出二维码', <QrCode />, () => setDialog('qr'))}
@@ -550,14 +612,14 @@ export function VaultPage() {
           {menu('导入备份', <Import />, () => setDialog('import'))}
         </BaseModal>
       )}
-      {dialog && ['folder', 'manage', 'tag', 'move', 'batchDelete'].includes(dialog) && (
-        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={close}>
+      {dialog && formLoadingText && (
+        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={closeUnlessBusy} hideCloseButton={Boolean(busy)}>
           <form
             className="fields"
             onSubmit={(e) => {
               e.preventDefault()
               const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
-              void run(async () => {
+              void run(dialog, async () => {
                 if (dialog === 'move') return v.update(selected, { folder: name })
                 if (dialog === 'batchDelete')
                   return v.update(selected, { deletedAt: new Date().toISOString() })
@@ -598,12 +660,13 @@ export function VaultPage() {
                       : '批量添加标签'}
             </h2>
             {dialog === 'move' ? (
-              <FolderSelect name="name" folders={v.folders} />
+              <FolderSelect name="name" folders={v.folders} disabled={Boolean(busy)} />
             ) : (
               dialog !== 'batchDelete' && (
                 <Input
                   aria-label="名称"
                   name="name"
+                  disabled={Boolean(busy)}
                   autoFocus
                   required
                   maxLength={40}
@@ -611,13 +674,20 @@ export function VaultPage() {
                 />
               )
             )}
-            <Button variant="primary">确认</Button>
+            {actionError && actionError.key === dialogKey && (
+              <p className="text-destructive" role="alert">{actionError.text}</p>
+            )}
+            <Button variant="primary" disabled={Boolean(busy)} loading={busy === dialog}>
+              {busy === dialog ? formLoadingText : '确认'}
+            </Button>
             {dialog === 'manage' && (
               <Button
                 variant="plain"
                 type="button"
+                disabled={Boolean(busy)}
+                loading={busy === 'remove-folder'}
                 onClick={() =>
-                  void run(async () => {
+                  void run('remove-folder', async () => {
                     await v.save(
                       v.accounts
                         .filter((a) => a.folder === folder)
@@ -628,7 +698,7 @@ export function VaultPage() {
                   })
                 }
               >
-                移除文件夹并保留账户
+                {busy === 'remove-folder' ? '移除中…' : '移除文件夹并保留账户'}
               </Button>
             )}
           </form>

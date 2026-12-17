@@ -8,6 +8,7 @@ import { BaseModal } from './ui/BaseModal'
 import { QRScannerFullscreen } from './QRScannerFullscreen'
 import { QRImageUpload } from './QRImageUpload'
 import { message, useVault } from '@/hooks/useVault'
+import { usePendingAction } from '@/hooks/usePendingAction'
 import { uniqueAccounts } from '@/crypto/records'
 import {
   createAccountFromParsed,
@@ -38,7 +39,9 @@ export function AccountEditor({
   const [scan, setScan] = useState(false)
   const [error, setError] = useState('')
   const [uri, setUri] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [scanningImage, setScanningImage] = useState(false)
+  const { busy: submitting, perform } = usePendingAction()
+  const busy = scanningImage || Boolean(submitting)
   const [preview, setPreview] = useState<{ rows: Account[]; info: string }>()
   const existingIcon = account?.brandIcon
   const iconOptions = [
@@ -79,15 +82,19 @@ export function AccountEditor({
       setError(message(e))
     }
   }
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy) return
     if (!manual && !preview) {
       parse(uri)
       return
     }
     const form = new FormData(e.currentTarget)
+    void perform(account ? '保存中…' : '添加中…', () => save(form))
+  }
+
+  async function save(form: FormData) {
     const field = (k: string) => String(form.get(k) ?? '').trim()
-    setBusy(true)
     setError('')
     try {
       const website = field('serviceDomain')
@@ -139,13 +146,11 @@ export function AccountEditor({
       onClose()
     } catch (e) {
       setError(message(e))
-    } finally {
-      setBusy(false)
     }
   }
   return (
     <>
-      <BaseModal open={open && !scan} closing={!open && !scan} onClose={onClose}>
+      <BaseModal open={open && !scan} closing={!open && !scan} onClose={() => { if (!busy) onClose() }} hideCloseButton={busy}>
         <form className="fields" autoComplete="off" onSubmit={submit}>
           <h2>{account ? '编辑账户' : preview ? '确认导入' : '添加账户'}</h2>
           {!account && !preview && (
@@ -154,6 +159,7 @@ export function AccountEditor({
                 variant="plain"
                 type="button"
                 aria-pressed={!manual}
+                disabled={busy}
                 onClick={() => {
                   reset()
                   setManual(false)
@@ -165,6 +171,7 @@ export function AccountEditor({
                 variant="plain"
                 type="button"
                 aria-pressed={manual}
+                disabled={busy}
                 onClick={() => {
                   reset()
                   setManual(true)
@@ -209,7 +216,7 @@ export function AccountEditor({
                 ))}
               </div>
               {preview.info && <p>{preview.info}</p>}
-              <Button variant="link" type="button" onClick={reset}>
+              <Button variant="link" type="button" disabled={busy} onClick={reset}>
                 重新识别
               </Button>
             </>
@@ -226,7 +233,7 @@ export function AccountEditor({
                   <Camera />
                   扫描二维码
                 </Button>
-                <QRImageUpload onScan={parse} onError={setError} pending={setBusy} />
+                <QRImageUpload onScan={parse} onError={setError} pending={setScanningImage} />
               </div>
               <Label>
                 验证器链接
@@ -293,9 +300,9 @@ export function AccountEditor({
             </>
           )}
           {error && <span role="alert">{error}</span>}
-          <Button variant="primary" disabled={busy}>
+          <Button variant="primary" loading={busy}>
             {busy
-              ? '处理中…'
+              ? submitting || '识别中…'
               : account
                 ? '保存'
                 : manual

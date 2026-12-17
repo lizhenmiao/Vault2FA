@@ -39,7 +39,14 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, user?
   return res.json()
 }
 
+/** 其他设备永久删除后，服务端要求用完整快照替换已有缓存。 */
 export async function fetchSnapshot(user: User, previous?: Snapshot): Promise<Snapshot> {
-  const delta = await api<Snapshot>('vault?after=' + (previous?.revision ?? 0), 'GET', undefined, user)
-  return { ...delta, items: { ...previous?.items, ...delta.items } }
+  const cursor = previous?.revision ?? 0
+  const { full, ...delta } = await api<Snapshot & { full?: boolean }>(
+    `vault?after=${cursor}&acceptFull=1`,
+    'GET',
+    undefined,
+    user,
+  )
+  return { ...delta, items: full ? delta.items : { ...previous?.items, ...delta.items } }
 }

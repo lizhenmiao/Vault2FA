@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS v2_users (
   admin boolean NOT NULL DEFAULT false, disabled boolean NOT NULL DEFAULT false,
   header jsonb NOT NULL, revision bigint NOT NULL DEFAULT 1
 );
+ALTER TABLE v2_users ADD COLUMN IF NOT EXISTS purged_revision bigint NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS v2_sessions (
   id text PRIMARY KEY, digest bytea UNIQUE NOT NULL,
   owner_id text NOT NULL REFERENCES v2_users ON DELETE CASCADE,
