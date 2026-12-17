@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 /** 保留关闭中的内容，直到退场结束。减少动态效果时立即卸载。 */
 export function useOverlay<T>() {
+  const instance = useId()
   const nextKey = useRef(0)
-  const [overlay, setOverlay] = useState<{ value: T; open: boolean; key: number }>()
-  const show = (value: T) => setOverlay({ value, open: true, key: ++nextKey.current })
+  const [overlay, setOverlay] = useState<{ value: T; open: boolean; key: string }>()
+  // 同页的弹窗和 Toast 可以同时退场，给每组弹层单独的 React 键前缀。
+  const show = (value: T) => setOverlay({ value, open: true, key: `${instance}-${++nextKey.current}` })
   const close = useCallback(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     setOverlay((current) =>

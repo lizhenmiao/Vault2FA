@@ -145,13 +145,18 @@ export function BrandIconEditor({
   return (
     <BaseModal
       open={open}
-      closing={!open}
-      onClose={() => {
-        if (!busy) onClose()
-      }}
+      onClose={onClose}
+      busy={Boolean(busy)}
+      title={brand ? '编辑服务图标' : '添加服务图标'}
+      onSubmit={save}
+      error={error}
+      footer={
+        <Button variant="primary" type="submit" disabled={Boolean(busy)} loading={busy === '保存中…'}>
+          {busy === '保存中…' ? busy : '保存图标'}
+        </Button>
+      }
     >
-      <form className="fields brandEditor" onSubmit={save}>
-        <h2>{brand ? '编辑服务图标' : '添加服务图标'}</h2>
+      <div className="fields brandEditor">
         <Label>
           服务名称
           <Input
@@ -319,11 +324,7 @@ export function BrandIconEditor({
           <Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           在保险库中启用
         </Label>
-        {error && <p role="alert">{error}</p>}
-        <Button variant="primary" type="submit" disabled={Boolean(busy)} loading={busy === '保存中…'}>
-          {busy === '保存中…' ? busy : '保存图标'}
-        </Button>
-      </form>
+      </div>
     </BaseModal>
   )
 }

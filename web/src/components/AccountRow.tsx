@@ -1,7 +1,8 @@
 import { Button } from '@/components/ui/Button'
 import { CheckMark } from '@/components/ui/Input'
-import { useMemo } from 'react'
-import { Check, Copy, Ellipsis, Folder, Star, Trash2, Undo2 } from 'lucide-react'
+import { DropdownMenu, DropdownMenuItem } from '@/components/ui/DropdownMenu'
+import { useMemo, useRef } from 'react'
+import { Check, Copy, Ellipsis, Folder, Pencil, QrCode, Star, Trash2, Undo2 } from 'lucide-react'
 import { generateTOTP, type Account } from '@/totp'
 import { ServiceIcon } from '@/components/ServiceIcon'
 
@@ -13,7 +14,11 @@ interface Props {
   selecting: boolean
   checked: boolean
   toggle: () => void
-  more: () => void
+  edit: () => void
+  exportQR: () => void
+  trash: () => void
+  favorite: () => void
+  savingFavorite: boolean
   copy: (value: string) => void
   restore: () => void
   restoring: boolean
@@ -37,13 +42,19 @@ export function AccountRow({
   selecting,
   checked,
   toggle,
-  more,
+  edit,
+  exportQR,
+  trash,
+  favorite,
+  savingFavorite,
   copy,
   restore,
   restoring,
   actionsDisabled,
   purge,
 }: Props) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const nextDialog = useRef<(() => void) | null>(null)
   const remaining = a.period - (now % a.period)
   const step = Math.floor(now / a.period)
   const token = useMemo(() => (step >= 0 && !a.deletedAt ? codeFor(a) : ''), [a, step])
@@ -77,7 +88,7 @@ export function AccountRow({
           <strong>
             {a.issuer}
             {a.alias ? ' · ' + a.alias : ''}
-            {a.favorite && <Star size={14} fill="#ffbb31" color="#e39900" />}
+            {a.favorite && (selecting || a.deletedAt) && <Star size={14} className="favoriteStar" />}
           </strong>
           <small>{a.label}</small>
         </span>
@@ -127,9 +138,64 @@ export function AccountRow({
             </Button>
           </div>
         ) : (
-          <Button variant="icon" className="more" aria-label={'更多操作 ' + a.label} onClick={more}>
-            <Ellipsis />
-          </Button>
+          <div className="accountActions">
+            <Button
+              variant="icon"
+              aria-label={'收藏 ' + a.label}
+              aria-pressed={Boolean(a.favorite)}
+              title={a.favorite ? '取消收藏' : '收藏'}
+              onClick={favorite}
+              disabled={actionsDisabled}
+              loading={savingFavorite}
+            >
+              <Star className={a.favorite ? 'favoriteStar' : undefined} aria-hidden />
+            </Button>
+            <Button
+              variant="icon"
+              className="accountEdit"
+              aria-label={'编辑账户 ' + a.label}
+              title="编辑账户"
+              onClick={edit}
+              disabled={actionsDisabled}
+            >
+              <Pencil aria-hidden />
+            </Button>
+            <DropdownMenu
+              trigger={
+                <Button
+                  ref={trigger}
+                  variant="icon"
+                  aria-label={'更多操作 ' + a.label}
+                  title="更多操作"
+                  disabled={actionsDisabled}
+                >
+                  <Ellipsis aria-hidden />
+                </Button>
+              }
+              onCloseAutoFocus={(event) => {
+                const show = nextDialog.current
+                if (!show) return
+                nextDialog.current = null
+                event.preventDefault()
+                // 先把焦点还给卡片，再打开对话框，退出时可以回到同一个按钮。
+                trigger.current?.focus({ preventScroll: true })
+                show()
+              }}
+            >
+              <DropdownMenuItem onSelect={() => { nextDialog.current = edit }}>
+                <Pencil aria-hidden />
+                编辑账户
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { nextDialog.current = exportQR }}>
+                <QrCode aria-hidden />
+                导出二维码
+              </DropdownMenuItem>
+              <DropdownMenuItem destructive onSelect={() => { nextDialog.current = trash }}>
+                <Trash2 aria-hidden />
+                移入回收站
+              </DropdownMenuItem>
+            </DropdownMenu>
+          </div>
         ))}
     </div>
   )

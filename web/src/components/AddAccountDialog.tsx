@@ -8,6 +8,7 @@ import { BaseModal } from './ui/BaseModal'
 import { QRScannerFullscreen } from './QRScannerFullscreen'
 import { QRImageUpload } from './QRImageUpload'
 import { message, useVault } from '@/hooks/useVault'
+import { useOverlay } from '@/hooks/useOverlay'
 import { usePendingAction } from '@/hooks/usePendingAction'
 import { uniqueAccounts } from '@/crypto/records'
 import {
@@ -36,7 +37,7 @@ export function AccountEditor({
   const { accounts, folders, updateAccount, addAccountsBatch } = useVault()
   const { catalog } = useBrandCatalog()
   const [manual, setManual] = useState(Boolean(account))
-  const [scan, setScan] = useState(false)
+  const scanner = useOverlay<boolean>()
   const [error, setError] = useState('')
   const [uri, setUri] = useState('')
   const [scanningImage, setScanningImage] = useState(false)
@@ -150,9 +151,34 @@ export function AccountEditor({
   }
   return (
     <>
-      <BaseModal open={open && !scan} closing={!open && !scan} onClose={() => { if (!busy) onClose() }} hideCloseButton={busy}>
-        <form className="fields" autoComplete="off" onSubmit={submit}>
-          <h2>{account ? '编辑账户' : preview ? '确认导入' : '添加账户'}</h2>
+      <BaseModal
+        open={open && !scanner.open}
+        onClose={onClose}
+        busy={busy}
+        title={account ? '编辑账户' : preview ? '确认导入' : '添加账户'}
+        onSubmit={submit}
+        autoComplete="off"
+        error={error}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>
+              取消
+            </Button>
+            <Button variant="primary" type="submit" loading={busy}>
+              {submitting || (scanningImage
+                ? '识别中…'
+                : account
+                  ? '保存'
+                  : manual
+                    ? '添加'
+                    : preview
+                      ? '确认添加 ' + preview.rows.length + ' 个账户'
+                      : '解析链接')}
+            </Button>
+          </>
+        }
+      >
+        <div className="fields">
           {!account && !preview && (
             <div className="seg">
               <Button
@@ -228,7 +254,7 @@ export function AccountEditor({
                   type="button"
                   className="scan"
                   disabled={busy}
-                  onClick={() => setScan(true)}
+                  onClick={() => scanner.show(true)}
                 >
                   <Camera />
                   扫描二维码
@@ -299,21 +325,11 @@ export function AccountEditor({
               </Label>
             </>
           )}
-          {error && <span role="alert">{error}</span>}
-          <Button variant="primary" loading={busy}>
-            {busy
-              ? submitting || '识别中…'
-              : account
-                ? '保存'
-                : manual
-                  ? '添加'
-                  : preview
-                    ? '确认添加 ' + preview.rows.length + ' 个账户'
-                    : '解析链接'}
-          </Button>
-        </form>
+        </div>
       </BaseModal>
-      {scan && open && <QRScannerFullscreen onScan={parse} onClose={() => setScan(false)} />}
+      {scanner.value && (
+        <QRScannerFullscreen key={scanner.key} open={open && scanner.open} onScan={parse} onClose={scanner.close} />
+      )}
     </>
   )
 }

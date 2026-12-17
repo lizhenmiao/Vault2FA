@@ -52,13 +52,23 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
   return (
     <BaseModal
       open={open}
-      closing={!open}
-      onClose={() => {
-        if (!busy) close()
-      }}
+      onClose={() => close()}
+      busy={Boolean(busy)}
+      title="导入加密备份"
+      onSubmit={submit}
+      error={error}
+      footer={
+        <Button
+          variant="primary"
+          type="submit"
+          disabled={Boolean(preview && !selected.length && !preview.folders.length)}
+          loading={Boolean(busy)}
+        >
+          {busy || (preview ? '确认导入' : '解密并预览')}
+        </Button>
+      }
     >
-      <form className="fields" onSubmit={submit}>
-        <h2>导入加密备份</h2>
+      <div className="fields">
         {!preview ? (
           <>
             <p>兼容旧版 vault.json 和新版加密备份。文件在本机解密，不会修改原件。</p>
@@ -121,15 +131,7 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
             </Button>
           </>
         )}
-        {error && <span role="alert">{error}</span>}
-        <Button
-          variant="primary"
-          disabled={Boolean(preview && !selected.length && !preview.folders.length)}
-          loading={Boolean(busy)}
-        >
-          {busy || (preview ? '确认导入' : '解密并预览')}
-        </Button>
-      </form>
+      </div>
     </BaseModal>
   )
 }

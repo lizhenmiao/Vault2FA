@@ -15,6 +15,8 @@ export async function verifySettings(page) {
   const click = (name) => page.getByRole('button', { name, exact: true }).click()
   const settingsNav = page.getByRole('navigation', { name: '设置分区' })
   const openSettingsSection = (name) => settingsNav.getByRole('link', { name, exact: true }).click()
+  const settingsSidebar = page.locator('.settingsSidebar')
+  const settingsMain = page.getByRole('main', { name: '设置' })
   const fits = async () =>
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -72,7 +74,12 @@ export async function verifySettings(page) {
   assert.notEqual(await lastSync.getAttribute('datetime'), previousSync)
 
   await page.locator('a[href="/settings"]').click()
-  await page.getByRole('link', { name: '返回保险库' }).focus()
+  const mobileSidebar = await settingsSidebar.boundingBox()
+  const mobileContent = await settingsMain.boundingBox()
+  assert.ok(mobileSidebar.y + mobileSidebar.height <= mobileContent.y, '窄屏导航应在内容上方')
+  assert.equal(await settingsNav.evaluate((element) => getComputedStyle(element).display), 'flex')
+  await fits()
+  await settingsNav.getByRole('link', { name: '服务图标' }).focus()
   await page.keyboard.press('Tab')
   await lock.locator('.lockHint').waitFor()
   await page.keyboard.press('Escape')
@@ -148,6 +155,15 @@ export async function verifySettings(page) {
 
   await openSettingsSection('个人设置')
   await page.setViewportSize({ width: 1280, height: 800 })
+  const desktopSidebar = await settingsSidebar.boundingBox()
+  const desktopContent = await settingsMain.boundingBox()
+  assert.ok(desktopSidebar.x + desktopSidebar.width <= desktopContent.x, '桌面导航应在内容左侧')
+  assert.equal(await settingsSidebar.evaluate((element) => getComputedStyle(element).position), 'sticky')
+  await openSettingsSection('用户与注册')
+  await page.waitForURL('**/settings/users')
+  await page.goBack()
+  await page.waitForURL('**/settings')
+  assert.equal(await settingsNav.getByRole('link', { name: '个人设置' }).getAttribute('aria-current'), 'page')
   await click('导入备份')
   await select('备份来源').press('Enter')
   await page.getByRole('listbox').waitFor()
@@ -163,5 +179,5 @@ export async function verifySettings(page) {
     'recovery',
   )
   await fits()
-  console.log('已验证偏好保存与失败回退、管理操作、同步反馈、提示消失、菜单键盘操作和表单提交值')
+  console.log('已验证设置侧栏与顶部切换、路由返回、偏好保存、管理操作、同步反馈和表单提交值')
 }

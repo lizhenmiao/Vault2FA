@@ -1,13 +1,14 @@
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { FolderSelect } from '@/components/ui/Select'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowDownUp,
   Check,
   Clock3,
   Folder,
+  FolderPlus,
   Grid2X2,
   Import,
   LayoutList,
@@ -39,12 +40,12 @@ import { ExportQRDialog } from '@/components/ExportQRDialog'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { DeleteAccountDialog } from '@/components/DeleteAccountDialog'
+import { FolderAccountsDialog } from '@/components/FolderAccountsDialog'
 
 const views = ['全部账户', '收藏', '最近使用', '回收站']
 type Dialog =
   | 'new'
   | 'edit'
-  | 'menu'
   | 'qr'
   | 'delete'
   | 'import'
@@ -56,12 +57,12 @@ type Dialog =
   | 'sort'
 const colors = ['#225bff', '#8a4df2', '#ef8700', '#16a792']
 const layoutKey = 'vault-layout'
-const FORM_LOADING_TEXT: Partial<Record<Dialog, string>> = {
-  folder: '创建中…',
-  manage: '保存中…',
-  move: '移动中…',
-  tag: '添加中…',
-  batchDelete: '删除中…',
+const FORM_DETAILS: Partial<Record<Dialog, { title: string; loading: string; description?: string }>> = {
+  folder: { title: '新建文件夹', loading: '创建中…' },
+  manage: { title: '管理文件夹', loading: '保存中…', description: '移除文件夹时，其中的账户会回到未分类。' },
+  move: { title: '移动到文件夹', loading: '移动中…' },
+  tag: { title: '批量添加标签', loading: '添加中…' },
+  batchDelete: { title: '将选中的账户移入回收站？', loading: '删除中…', description: '之后可以在回收站恢复。' },
 }
 const syncTime = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit',
@@ -93,10 +94,11 @@ export function VaultPage() {
   const [copied, setCopied] = useState('')
   const { toast, notify } = useToast()
   const { busy, perform } = usePendingAction()
-  const [actionError, setActionError] = useState<{ key?: number; text: string }>()
+  const [actionError, setActionError] = useState<{ key?: string; text: string }>()
   const trashDeletion = useOverlay<{ ids: string[]; name?: string }>()
+  const folderPicker = useOverlay<string>()
   const purgeTarget = trashDeletion.value
-  const formLoadingText = dialog && FORM_LOADING_TEXT[dialog]
+  const form = dialog && FORM_DETAILS[dialog]
   const [sort, setSort] = useState('name')
   const [cards, setCards] = useState(() => {
     try {
@@ -146,8 +148,8 @@ export function VaultPage() {
       setActionError(undefined)
       try {
         await fn()
-        close()
-        setPicked(null)
+        if (dialogOpen) close()
+        if (dialogOpen || picked) setPicked(null)
         notify(success)
       } catch (e) {
         const text = message(e)
@@ -156,8 +158,9 @@ export function VaultPage() {
       }
     })
   }
-  function closeUnlessBusy() {
-    if (!busy) close()
+  function openAccount(action: 'edit' | 'qr' | 'delete', accountId: string) {
+    setID(accountId)
+    setDialog(action)
   }
   async function syncNow() {
     try {
@@ -186,7 +189,8 @@ export function VaultPage() {
   }, [copied])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialog || purgeTarget || e.isComposing) return
+      if (e.defaultPrevented || dialog || purgeTarget || folderPicker.value || e.isComposing) return
+      if (e.target instanceof Element && e.target.closest('[role="menu"]')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         input.current?.focus()
@@ -224,12 +228,51 @@ export function VaultPage() {
     </Button>
   )
   const selected = picked ?? []
-  const menu = (name: string, icon: ReactNode, fn: () => void, loading = false) => (
-    <Button variant="plain" onClick={fn} className="menuItem" disabled={Boolean(busy)} loading={loading}>
-      {!loading && icon}
-      {loading ? '处理中…' : name}
+  const menu = (name: string, icon: ReactNode, fn: () => void) => (
+    <Button variant="plain" onClick={fn} className="menuItem" disabled={Boolean(busy)}>
+      {icon}
+      {name}
     </Button>
   )
+  const formError = actionError?.key === dialogKey ? actionError?.text : undefined
+
+  function submitVaultForm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!dialog) return
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim()
+    void run(dialog, async () => {
+      if (dialog === 'move') return v.update(selected, { folder: name })
+      if (dialog === 'batchDelete') return v.update(selected, { deletedAt: new Date().toISOString() })
+      if (!name) throw Error('名称不能为空')
+      if (dialog === 'tag') {
+        return v.save(active.filter((a) => selected.includes(a.id)).map((a) => ({
+          ...a,
+          tags: [...new Set([...(a.tags ?? []), name])],
+          updatedAt: new Date().toISOString(),
+        })))
+      }
+      if (v.folders.includes(name)) throw Error('文件夹已存在')
+      if (dialog === 'folder') {
+        await v.save([], [...v.folders, name])
+        go(v.folders.length + 4)
+        return
+      }
+      await v.save(
+        v.accounts.filter((a) => a.folder === folder).map((a) => ({ ...a, folder: name })),
+        v.folders.map((f) => (f === folder ? name : f)),
+      )
+    })
+  }
+
+  function removeFolder() {
+    void run('remove-folder', async () => {
+      await v.save(
+        v.accounts.filter((a) => a.folder === folder).map((a) => ({ ...a, folder: '' })),
+        v.folders.filter((f) => f !== folder),
+      )
+      go(0)
+    })
+  }
   return (
     <div className="workspace">
       <Button
@@ -367,9 +410,21 @@ export function VaultPage() {
             <small>{rows.length}</small>
           </h1>
           {folder && (
-            <Button variant="icon" aria-label="管理文件夹" onClick={() => setDialog('manage')}>
-              <Pencil />
-            </Button>
+            <>
+              <Button variant="icon" aria-label="管理文件夹" onClick={() => setDialog('manage')}>
+                <Pencil />
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="folderAdd"
+                disabled={Boolean(busy) || v.syncing}
+                onClick={() => folderPicker.show(folder)}
+              >
+                <FolderPlus aria-hidden />
+                添加现有账户
+              </Button>
+            </>
           )}
           {view === 3 && scoped.length > 0 && (
             <Button
@@ -471,10 +526,15 @@ export function VaultPage() {
                         : [...selected, a.id],
                     )
                   }
-                  more={() => {
-                    setID(a.id)
-                    setDialog('menu')
-                  }}
+                  edit={() => openAccount('edit', a.id)}
+                  exportQR={() => openAccount('qr', a.id)}
+                  trash={() => openAccount('delete', a.id)}
+                  favorite={() => void run(
+                    `favorite:${a.id}`,
+                    () => v.update([a.id], { favorite: !a.favorite }),
+                    a.favorite ? '已取消收藏' : '已收藏',
+                  )}
+                  savingFavorite={busy === `favorite:${a.id}`}
                   copy={(code) => void copy(a, code)}
                   restore={() => void run(a.id, () => v.update([a.id], { deletedAt: null }), '已恢复')}
                   restoring={busy === a.id}
@@ -521,7 +581,7 @@ export function VaultPage() {
           </div>
         )}
       </main>
-      {(dialog === 'new' || dialog === 'edit') && (
+      {(dialog === 'new' || (dialog === 'edit' && target && !target.deletedAt)) && (
         <AccountEditor
           key={dialogKey}
           open={dialogOpen}
@@ -549,11 +609,22 @@ export function VaultPage() {
       {dialog === 'delete' && (
         <DeleteAccountDialog key={dialogKey} open={dialogOpen} account={target ?? null} onOpenChange={close} />
       )}
+      {folderPicker.value && (
+        <FolderAccountsDialog
+          key={folderPicker.key}
+          open={folderPicker.open}
+          folder={folderPicker.value}
+          onClose={folderPicker.close}
+          onMoved={(count) => {
+            folderPicker.close()
+            notify(`已移入 ${count} 个账户`)
+          }}
+        />
+      )}
       {purgeTarget && (
         <ConfirmDialog
           key={trashDeletion.key}
           open={trashDeletion.open}
-          closing={!trashDeletion.open}
           onOpenChange={trashDeletion.close}
           title={purgeTarget.name ? '永久删除账户？' : '清空回收站？'}
           description={
@@ -571,24 +642,8 @@ export function VaultPage() {
           }}
         />
       )}
-      {dialog === 'menu' && target && (
-        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={closeUnlessBusy} className="max-w-sm">
-          <h2>{target.issuer}</h2>
-          <p>{target.label}</p>
-          {menu(
-            target.favorite ? '取消收藏' : '加入收藏',
-            <Star />,
-            () => void run('favorite', () => v.update([target.id], { favorite: !target.favorite })),
-            busy === 'favorite',
-          )}
-          {menu('编辑账户', <Pencil />, () => setDialog('edit'))}
-          {menu('导出二维码', <QrCode />, () => setDialog('qr'))}
-          {menu('移入回收站', <Trash2 />, () => setDialog('delete'))}
-        </BaseModal>
-      )}
       {dialog === 'sort' && (
-        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={close} className="max-w-sm">
-          <h2>排序与管理</h2>
+        <BaseModal key={dialogKey} open={dialogOpen} onClose={close} title="排序与管理" compact>
           {Object.entries({ name: '按名称', recent: '按最近使用', updated: '按更新时间' }).map(
             ([key, label]) => (
               <Button
@@ -612,96 +667,56 @@ export function VaultPage() {
           {menu('导入备份', <Import />, () => setDialog('import'))}
         </BaseModal>
       )}
-      {dialog && formLoadingText && (
-        <BaseModal key={dialogKey} open={dialogOpen} closing={!dialogOpen} onClose={closeUnlessBusy} hideCloseButton={Boolean(busy)}>
-          <form
-            className="fields"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
-              void run(dialog, async () => {
-                if (dialog === 'move') return v.update(selected, { folder: name })
-                if (dialog === 'batchDelete')
-                  return v.update(selected, { deletedAt: new Date().toISOString() })
-                if (!name) throw Error('名称不能为空')
-                if (dialog === 'tag')
-                  return v.save(
-                    active
-                      .filter((a) => selected.includes(a.id))
-                      .map((a) => ({
-                        ...a,
-                        tags: [...new Set([...(a.tags ?? []), name])],
-                        updatedAt: new Date().toISOString(),
-                      })),
-                  )
-                if (v.folders.includes(name)) throw Error('文件夹已存在')
-                if (dialog === 'folder') {
-                  await v.save([], [...v.folders, name])
-                  go(v.folders.length + 4)
-                } else
-                  await v.save(
-                    v.accounts
-                      .filter((a) => a.folder === folder)
-                      .map((a) => ({ ...a, folder: name })),
-                    v.folders.map((f) => (f === folder ? name : f)),
-                  )
-              })
-            }}
-          >
-            <h2>
-              {dialog === 'batchDelete'
-                ? '将选中的账户移入回收站？'
-                : dialog === 'folder'
-                  ? '新建文件夹'
-                  : dialog === 'manage'
-                    ? '管理文件夹'
-                    : dialog === 'move'
-                      ? '移动到文件夹'
-                      : '批量添加标签'}
-            </h2>
-            {dialog === 'move' ? (
-              <FolderSelect name="name" folders={v.folders} disabled={Boolean(busy)} />
-            ) : (
-              dialog !== 'batchDelete' && (
+      {dialog && form && (
+        <BaseModal
+          key={dialogKey}
+          open={dialogOpen}
+          onClose={close}
+          busy={Boolean(busy)}
+          title={form.title}
+          description={form.description}
+          onSubmit={submitVaultForm}
+          error={formError}
+          footer={
+            <>
+              {dialog === 'manage' && (
+                <Button
+                  variant="link"
+                  type="button"
+                  className="mr-auto"
+                  disabled={Boolean(busy)}
+                  loading={busy === 'remove-folder'}
+                  onClick={removeFolder}
+                >
+                  {busy === 'remove-folder' ? '移除中…' : '移除文件夹'}
+                </Button>
+              )}
+              <Button variant="secondary" type="button" onClick={close} disabled={Boolean(busy)}>
+                取消
+              </Button>
+              <Button variant="primary" type="submit" disabled={Boolean(busy)} loading={busy === dialog}>
+                {busy === dialog ? form.loading : '确认'}
+              </Button>
+            </>
+          }
+        >
+          {dialog !== 'batchDelete' && (
+            <div className="fields">
+              {dialog === 'move' ? (
+                <FolderSelect name="name" folders={v.folders} disabled={Boolean(busy)} />
+              ) : (
                 <Input
                   aria-label="名称"
                   name="name"
                   disabled={Boolean(busy)}
-                  autoFocus
+                  data-autofocus
                   required
                   maxLength={40}
                   defaultValue={dialog === 'manage' ? folder : ''}
                 />
-              )
-            )}
-            {actionError && actionError.key === dialogKey && (
-              <p className="text-destructive" role="alert">{actionError.text}</p>
-            )}
-            <Button variant="primary" disabled={Boolean(busy)} loading={busy === dialog}>
-              {busy === dialog ? formLoadingText : '确认'}
-            </Button>
-            {dialog === 'manage' && (
-              <Button
-                variant="plain"
-                type="button"
-                disabled={Boolean(busy)}
-                loading={busy === 'remove-folder'}
-                onClick={() =>
-                  void run('remove-folder', async () => {
-                    await v.save(
-                      v.accounts
-                        .filter((a) => a.folder === folder)
-                        .map((a) => ({ ...a, folder: '' })),
-                      v.folders.filter((f) => f !== folder),
-                    )
-                    go(0)
-                  })
-                }
-              >
-                {busy === 'remove-folder' ? '移除中…' : '移除文件夹并保留账户'}
-              </Button>
-            )}
-          </form>
+              )}
+            </div>
+          )}
         </BaseModal>
       )}
       {toast}

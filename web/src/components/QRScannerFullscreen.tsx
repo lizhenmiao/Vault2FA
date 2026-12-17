@@ -1,11 +1,10 @@
-import { Button } from '@/components/ui/Button'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import QrScanner from 'qr-scanner'
-import { X } from 'lucide-react'
+import { BaseModal } from './ui/BaseModal'
 import { QRImageUpload } from './QRImageUpload'
 
 interface Props {
+  open: boolean
   onClose: () => void
   onScan: (data: string) => void
 }
@@ -28,8 +27,8 @@ function region(video: HTMLVideoElement) {
 }
 
 /** 同一轮只接收一次识别结果。选图时忽略相机回调，关闭后立即释放视频流。 */
-export function QRScannerFullscreen({ onScan, onClose }: Props) {
-  const video = useRef<HTMLVideoElement>(null)
+export function QRScannerFullscreen({ open, onScan, onClose }: Props) {
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const consumed = useRef(false)
   const album = useRef(false)
   const [error, setError] = useState('')
@@ -46,12 +45,8 @@ export function QRScannerFullscreen({ onScan, onClose }: Props) {
   }, [])
   useEffect(() => {
     let cancelled = false
-    const element = video.current
-    if (!element) return
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') finish()
-    }
-    document.addEventListener('keydown', esc)
+    const element = video
+    if (!open || !element) return
     let scanner: QrScanner | undefined
     let stream: MediaStream | undefined
     const release = () => {
@@ -101,33 +96,33 @@ export function QRScannerFullscreen({ onScan, onClose }: Props) {
     return () => {
       cancelled = true
       cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', esc)
       void scanner?.pause(true)
       scanner?.destroy()
       release()
     }
-  }, [finish])
-  return createPortal(
-    <div className="scanner" role="dialog" aria-label="扫描二维码">
-      <video ref={video} muted playsInline />
-      <header className="spread">
-        <h2>扫描二维码</h2>
-        <Button variant="plain" aria-label="关闭扫码" onClick={() => finish()}>
-          <X />
-        </Button>
-      </header>
-      <div className="finder">{ready && <div className="animate-scan" />}</div>
-      <footer>
-        {error && <p role="alert">{error}</p>}
-        <QRImageUpload
-          onScan={finish}
-          onError={setError}
-          pending={(value) => {
-            album.current = value
-          }}
-        />
-      </footer>
-    </div>,
-    document.body,
+  }, [finish, open, video])
+  return (
+    <BaseModal
+      open={open}
+      fullscreen
+      title="扫描二维码"
+      closeLabel="关闭扫码"
+      onClose={() => finish()}
+      error={error}
+      footer={
+        <div className="scannerControls">
+          <QRImageUpload
+            onScan={finish}
+            onError={setError}
+            pending={(value) => { album.current = value }}
+          />
+        </div>
+      }
+    >
+      <div className="scannerView">
+        <video ref={setVideo} muted playsInline />
+        <div className="finder" aria-hidden>{ready && <div className="animate-scan" />}</div>
+      </div>
+    </BaseModal>
   )
 }

@@ -223,10 +223,81 @@ try {
     await button('导航')
     await page.locator('aside').getByRole('button', { name }).first().click()
   }
+  const folderSearch = modal.getByRole('searchbox', { name: '搜索可移入账户' })
+  await button('添加现有账户')
+  await folderSearch.fill('Camera')
+  await button('全选搜索结果')
+  await button('移入 1 个账户')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.account').count(), 1)
+  assert.equal(writes, 6)
+
+  await button('导航')
+  await button('新建文件夹')
+  await modal.getByRole('textbox', { name: '名称' }).fill('另一个测试文件夹')
+  await button('确认')
+  await modal.waitFor({ state: 'hidden' })
+  await button('添加现有账户')
+  await folderSearch.fill('Google')
+  await button('全选搜索结果')
+  await folderSearch.fill('Camera')
+  await button('全选搜索结果')
+  await modal.getByText('其中 1 个账户将从其他文件夹移入。').waitFor()
+  await button('移入 2 个账户')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.account').count(), 2)
+  assert.equal(writes, 8)
+  await button('添加现有账户')
+  await folderSearch.fill('Camera')
+  await modal.getByText('没有匹配的账户，可以换一个关键词。').waitFor()
+  await button('取消')
+
   await go('全部账户')
+  const google = page.locator('.account').filter({ hasText: 'Google' })
+  const favorite = google.getByRole('button', { name: /^收藏 / })
+  await favorite.click()
+  await google.getByRole('button', { name: /^收藏 /, pressed: true }).waitFor()
+  const more = google.getByRole('button', { name: /更多操作/, disabled: false })
+  await more.focus()
+  await page.keyboard.press('Enter')
+  const accountMenu = page.getByRole('menu')
+  await accountMenu.getByRole('menuitem', { name: '编辑账户' }).waitFor()
+  assert.equal(await modal.count(), 0)
+  await page.keyboard.press('Escape')
+  await accountMenu.waitFor({ state: 'hidden' })
+  await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label, await more.getAttribute('aria-label'))
+  await more.click()
+  await accountMenu.getByRole('menuitem', { name: '编辑账户' }).click()
+
+  await page.setViewportSize({ width: 390, height: 430 })
+  const editor = page.getByRole('dialog', { name: '编辑账户' })
+  await editor.waitFor()
+  const dimensions = await editor.evaluate((panel) => {
+    const header = panel.querySelector('.modalHeader')
+    const body = panel.querySelector('.modalBody')
+    const footer = panel.querySelector('.modalFooter')
+    const top = header.getBoundingClientRect().top
+    const bottom = footer.getBoundingClientRect().bottom
+    body.scrollTop = body.scrollHeight
+    const result = {
+      scrolled: body.scrollTop > 0,
+      panelScroll: panel.scrollTop,
+      topFixed: top === header.getBoundingClientRect().top,
+      bottomFixed: bottom === footer.getBoundingClientRect().bottom,
+      footerVisible: bottom <= window.innerHeight,
+    }
+    body.scrollTop = 0
+    return result
+  })
+  assert.deepEqual(dimensions, { scrolled: true, panelScroll: 0, topFixed: true, bottomFixed: true, footerVisible: true })
+  await editor.getByRole('button', { name: '保存', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const beforeTrash = writes
+
   for (const issuer of ['Google', 'Work', 'Home']) {
     await page.locator('.account').filter({ hasText: issuer }).getByRole('button', { name: /更多操作/ }).click()
-    await button('移入回收站')
+    await accountMenu.getByRole('menuitem', { name: '移入回收站' }).click()
     await modal.getByRole('button', { name: '删除', exact: true }).click()
     await modal.waitFor({ state: 'hidden' })
   }
@@ -235,7 +306,7 @@ try {
   const permanentDelete = page.locator('.account').filter({ hasText: 'Google' }).getByRole('button', { name: /永久删除/ })
   await permanentDelete.click()
   await button('取消')
-  assert.equal(writes, 8)
+  assert.equal(writes, beforeTrash + 3)
   await permanentDelete.click()
   const pausedDelete = pauseNextWrite()
   await modal.getByRole('button', { name: '永久删除', exact: true }).click()
@@ -245,7 +316,7 @@ try {
   assert.equal(await deleting.isDisabled(), true)
   pausedDelete.release()
   await modal.waitFor({ state: 'hidden' })
-  assert.equal(writes, 9)
+  assert.equal(writes, beforeTrash + 4)
   assert.equal(await page.locator('.account').count(), 2)
 
   await page.getByRole('searchbox', { name: '搜索账户' }).fill('Work')
@@ -255,10 +326,11 @@ try {
   await modal.waitFor({ state: 'hidden' })
   await page.getByRole('searchbox', { name: '搜索账户' }).clear()
   await show('回收站为空')
-  assert.equal(writes, 10)
+  assert.equal(writes, beforeTrash + 5)
   assert.equal(Object.keys(snapshot.items).length, 2)
   assert.equal(leaked, false)
   console.log('已验证创建文件夹的加载、防重复提交和失败重试，以及回收站永久删除和清空')
+  console.log('已验证文件夹批量移入、卡片收藏、下拉菜单键盘操作和弹窗固定操作栏')
   await verifySettings(page)
 } finally {
   await browser.close()
