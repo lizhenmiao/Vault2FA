@@ -24,12 +24,13 @@ const row = {
   tags: ['付款'],
   folder: '日常',
 }
-it('旧文件与旧本机缓存都可导入，保留 TOTP 参数与软删除标记', async () => {
-  const fileVault = await createVault('demo', 'example-old-password')
+it('单用户文件与本机缓存都可导入，保留 TOTP 参数与软删除标记', async () => {
+  const filePassword = 'example-file-password'
+  const fileVault = await createVault('demo', filePassword)
   const deleted = { ...row, id: crypto.randomUUID(), deletedAt: new Date().toISOString() }
   const vault = await saveVaultData(fileVault.vault, fileVault.encryptionKey, { accounts: [row, deleted] })
   for (const data of [
-    await readBackup({ vault }, 'example-old-password', false),
+    await readBackup({ vault }, filePassword, false),
     await readBackup(vault, fileVault.recoveryCode, true),
   ]) {
     expect(data.accounts).toEqual([row, deleted])

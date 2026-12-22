@@ -127,16 +127,16 @@ describe('更新账户', () => {
 
   it('应该更新指定的字段', () => {
     const updated = updateAccount(testAccount, {
-      issuer: 'New Issuer',
-      label: 'new@example.com',
+      issuer: 'GitHub',
+      label: 'work@example.com',
     })
 
-    expect(updated.issuer).toBe('New Issuer')
-    expect(updated.label).toBe('new@example.com')
+    expect(updated.issuer).toBe('GitHub')
+    expect(updated.label).toBe('work@example.com')
   })
 
   it('应该更新 updatedAt', () => {
-    const updated = updateAccount(testAccount, { issuer: 'New' })
+    const updated = updateAccount(testAccount, { issuer: 'GitHub' })
 
     expect(new Date(updated.updatedAt).getTime()).toBeGreaterThan(
       new Date(testAccount.updatedAt).getTime()
@@ -144,7 +144,7 @@ describe('更新账户', () => {
   })
 
   it('未更新的字段应该保持不变', () => {
-    const updated = updateAccount(testAccount, { issuer: 'New' })
+    const updated = updateAccount(testAccount, { issuer: 'GitHub' })
 
     expect(updated.id).toBe(testAccount.id)
     expect(updated.label).toBe(testAccount.label)
