@@ -1,42 +1,67 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowLeft, ArrowRight, ChevronRight, KeyRound, LockKeyhole } from 'lucide-react'
+import { Brand } from '@/components/Brand'
+import { RecoveryConfirmation } from '@/components/RecoveryConfirmation'
 import { Button } from '@/components/ui/Button'
 import { Label } from '@/components/ui/Label'
 import { Input, Checkbox } from '@/components/ui/Input'
-import { useEffect, useState, type FormEvent } from 'react'
+import { PasswordField } from '@/components/ui/PasswordField'
 import { usePendingAction } from '@/hooks/usePendingAction'
-import { ArrowRight, LockKeyhole } from 'lucide-react'
-import { Brand } from '@/components/Brand'
-import { api, type User, type Policy } from '@/sync/api'
 import { message, useVault } from '@/hooks/useVault'
-import { makeHeader, openHeader, type Snapshot } from '@/crypto/records'
+import { api, ApiError, type Policy } from '@/sync/api'
+import { prepareSignIn, type AccessMode, type PreparedAccess } from '@/sync/access'
 
-type Mode = 'login' | 'register' | 'unlock' | 'recover'
-const titles = { login: '登录', register: '创建账号', unlock: '解锁保险库', recover: '重置主密码' }
+type Mode = AccessMode | 'unlock'
+const titles = {
+  login: '登录',
+  register: '创建账号',
+  unlock: '解锁保险库',
+  recover: '重置主密码',
+  upgrade: '升级并登录',
+  upgradeReset: '重置主密码并升级',
+}
 
-/** 登录和解密分成两步，恢复码只在当前页面内存中显示。 */
+/** 日常登录与历史账号升级入口分开，离线解锁不依赖注册策略。 */
 export function AuthPage() {
-  const { user, status, connect, logout, unlock, request, rewrap } = useVault()
-  const [mode, setMode] = useState<Mode>(user ? 'unlock' : 'login')
+  const { user, status, logout, unlock } = useVault()
+  const home = user ? 'unlock' : 'login'
+  const [mode, setMode] = useState<Mode>(home)
+  const [email, setEmail] = useState(user?.email ?? '')
   const [policy, setPolicy] = useState<Policy>()
+  const [retry, setRetry] = useState(0)
   const [error, setError] = useState('')
+  const [rotate, setRotate] = useState(false)
   const { busy, perform: run } = usePendingAction()
   const [pending, setPending] = useState<{ code: string; finish: () => Promise<void> }>()
-  const creating = mode === 'register',
-    recovering = mode === 'recover'
+  const creating = mode === 'register'
+  const upgrading = mode === 'upgrade' || mode === 'upgradeReset'
+  const resetting = mode === 'recover' || mode === 'upgradeReset'
+  const setting = creating || resetting
+  const locked = mode === 'unlock'
   useEffect(() => {
-    if (!user)
-      api<Policy>('policy')
-        .then((p) => {
-          setPolicy(p)
-          if (p.setup) setMode('register')
-        })
-        .catch((e) => setError(message(e)))
-  }, [user])
+    if (user) return
+    let active = true
+    api<Policy>('policy')
+      .then((value) => {
+        if (!active) return
+        setPolicy(value)
+        if (value.setup && !user) setMode('register')
+      })
+      .catch((e) => {
+        if (active && !user) setError(message(e))
+      })
+    return () => {
+      active = false
+    }
+  }, [user, retry])
   function change(next: Mode) {
+    setPending(undefined)
+    setRotate(false)
     setError('')
     setMode(next)
   }
   function perform(action: () => Promise<void>) {
-    return run('处理中…', async () => {
+    void run('处理中…', async () => {
       setError('')
       try {
         await action()
@@ -45,183 +70,182 @@ export function AuthPage() {
       }
     })
   }
+  async function finish(prepared: PreparedAccess, master: string) {
+    const signedIn = await prepared.submit().catch((err: unknown) => {
+      if (mode !== 'login' && (!(err instanceof ApiError) || err.status >= 500)) {
+        throw Error('未能确认是否保存成功。请保留恢复码，联网刷新后先尝试用主密码登录。')
+      }
+      throw err
+    })
+    setPending(undefined)
+    try {
+      await unlock(master, signedIn)
+    } catch {
+      setError('账号认证已完成，保险库暂未打开。请刷新页面后用主密码解锁。')
+    }
+  }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    const field = (k: string) => String(form.get(k) ?? '')
-    const email = field('email').trim(),
-      password = field('password'),
-      master = field('master')
-    void perform(async () => {
-      if (mode === 'login') {
-        connect(await api<User>('login', 'POST', { email, password }))
-        return
-      }
-      if (mode === 'unlock') {
-        await unlock(master)
-        return
-      }
-      if (master !== field('confirm')) throw Error('两次主密码输入不一致')
-      if (creating && master === password) throw Error('请为保险库设置不同于登录密码的主密码')
-      const prev = recovering ? await request<Snapshot>('vault?after=0') : null
-      const oldKey = prev ? await openHeader(prev.header, field('recovery'), true) : undefined
-      const { header, code, key } = await makeHeader(master, oldKey)
-      key.fill(0)
-      const invite = field('invite').trim()
-      setPending({
-        code,
-        finish: async () => {
-          if (prev) {
-            await rewrap(prev, header)
-            setPending(undefined)
-            change('unlock')
-          } else connect(await api<User>('register', 'POST', { email, password, invite, header }))
-        },
-      })
+    const master = String(form.get('master') ?? '')
+    perform(async () => {
+      if (mode === 'unlock') return unlock(master)
+      const { scope } = policy ?? (await api<Policy>('policy'))
+      const prepared = await prepareSignIn(
+        mode,
+        { email: email.trim().toLowerCase(), scope },
+        master,
+        form,
+      )
+      if (prepared.code) setPending({ code: prepared.code, finish: () => finish(prepared, master) })
+      else await finish(prepared, master)
     })
+  }
+  function link(target: Mode, label: string) {
+    return (
+      <Button variant="link" type="button" disabled={!!busy} onClick={() => change(target)}>
+        {target === home && <ArrowLeft aria-hidden />}
+        {target === 'upgrade' && mode === home && <KeyRound aria-hidden />}
+        {label}
+        {target === 'upgrade' && mode === home && <ChevronRight aria-hidden />}
+      </Button>
+    )
   }
   return (
     <main className="gate">
       <section className="gatePanel">
         <Brand />
         {pending ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              void perform(pending.finish)
-            }}
-          >
-            <h1>保存恢复码</h1>
-            <p>主密码遗失后，需要这组恢复码才能重置。请将它保存在其他安全位置，仅显示一次。</p>
-            <output className="recovery">{pending.code}</output>
-            <Label className="line">
-              <Checkbox required />
-              我已保存恢复码
-            </Label>
-            <Button variant="primary" loading={Boolean(busy)}>
-              {busy || (creating ? '确认并完成注册' : '确认并完成重置')}
-            </Button>
-            <Button
-              variant="plain"
-              type="button"
-              disabled={Boolean(busy)}
-              onClick={() => {
-                setPending(undefined)
-                setError('')
-              }}
-            >
-              返回修改
-            </Button>
-          </form>
+          <RecoveryConfirmation
+            code={pending.code}
+            busy={!!busy}
+            confirm={creating ? '确认并完成注册' : upgrading ? '确认并完成升级' : '确认并完成重置'}
+            onConfirm={() => perform(pending.finish)}
+            onCancel={() => change(mode)}
+          />
         ) : (
           <form key={mode} onSubmit={submit}>
             <h1>{titles[mode]}</h1>
+            {creating && (
+              <p>
+                {policy?.setup ? '首次使用，请用初始化口令创建管理员账号。' : ''}
+                邮箱注册后不可修改。主密码用于登录和解锁。
+              </p>
+            )}
+            {upgrading && (
+              <p>
+                原登录密码仅用于服务器验证，请勿在此栏填写主密码。升级后只用主密码登录，其他设备将退出。
+              </p>
+            )}
+            {resetting && <p>恢复后原恢复码和旧会话将失效，请保存新恢复码。</p>}
             {user ? (
               <p className="line">
                 <LockKeyhole size={16} />
-                {user.email}
+                <span className="min-w-0">{user.email}</span>
               </p>
             ) : (
-              <>
-                {creating && policy?.setup && (
-                  <p>首次使用，请用部署时设置的初始化口令创建管理员账号。</p>
-                )}
-                <Label>
-                  邮箱
-                  <Input name="email" type="email" required autoComplete="username" autoFocus />
-                </Label>
-                <Label>
-                  登录密码
-                  <Input
-                    name="password"
-                    type="password"
-                    required
-                    minLength={creating ? 10 : 1}
-                    placeholder={creating ? '至少 10 个字符' : ''}
-                    autoComplete={creating ? 'new-password' : 'current-password'}
-                  />
-                </Label>
-                {creating && (policy?.setup || policy?.mode === 'invite') && (
-                  <Label>
-                    {policy.setup ? '初始化口令' : '邀请码'}
-                    <Input name="invite" type="password" required autoComplete="off" />
-                  </Label>
-                )}
-              </>
-            )}
-            {recovering && (
               <Label>
-                恢复码
+                邮箱
                 <Input
-                  name="recovery"
+                  name="email"
+                  type="email"
+                  placeholder="name@example.com"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   required
-                  autoComplete="off"
-                  placeholder="XXXX-XXXX-XXXX-XXXX"
+                  autoComplete="username"
+                  autoFocus={!email}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  readOnly={!!busy}
                 />
               </Label>
             )}
-            {mode !== 'login' && (
-              <Label>
-                {recovering ? '新主密码' : '主密码'}
-                <Input
-                  name="master"
-                  type="password"
-                  autoFocus={mode === 'unlock'}
-                  required
-                  minLength={mode === 'unlock' ? 1 : 10}
-                  autoComplete="off"
-                  placeholder={
-                    mode === 'unlock' ? '输入主密码解锁' : '至少 10 个字符，仅在本机解密'
-                  }
+            {creating && (policy?.setup || policy?.mode === 'invite') && (
+              <PasswordField name="invite" label={policy.setup ? '初始化口令' : '邀请码'} />
+            )}
+            {upgrading && (
+              <PasswordField
+                name="accountPassword"
+                label="原登录密码"
+                placeholder="升级前用于登录的独立密码"
+              />
+            )}
+            {mode === 'upgrade' && (
+              <Label className="line">
+                <Checkbox
+                  name="rotate"
+                  checked={rotate}
+                  disabled={!!busy}
+                  onChange={(e) => setRotate(e.target.checked)}
                 />
+                恢复码已遗失，升级时换发
               </Label>
             )}
-            {(creating || recovering) && (
-              <Label>
-                确认主密码
-                <Input name="confirm" type="password" autoComplete="off" required />
-              </Label>
+            {(resetting || (mode === 'upgrade' && !rotate)) && (
+              <PasswordField name="recovery" label="恢复码" placeholder="XXXX-XXXX-XXXX-XXXX" />
             )}
-            <Button variant="primary" loading={Boolean(busy)}>
+            <PasswordField
+              name="master"
+              label={resetting ? '新主密码' : '主密码'}
+              autoFocus={locked}
+              minLength={setting ? 10 : 1}
+              autoComplete={setting ? 'new-password' : 'current-password'}
+              placeholder={
+                setting ? '至少 10 个字符' : locked ? '输入主密码解锁' : '输入保险库主密码'
+              }
+            />
+            {setting && (
+              <PasswordField name="confirm" label="确认主密码" autoComplete="new-password" />
+            )}
+            <Button variant="primary" loading={!!busy}>
               {busy || titles[mode]}
               {!busy && <ArrowRight size={17} />}
             </Button>
-            <div className="spread">
-              {user ? (
+            <div className="spread authLinks">
+              {mode === home ? (
                 <>
-                  <Button
-                    variant="link"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onClick={() => change(recovering ? 'unlock' : 'recover')}
-                  >
-                    {recovering ? '返回解锁' : '忘记主密码'}
-                  </Button>
-                  <Button
-                    variant="link"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onClick={() => void perform(() => logout())}
-                  >
-                    退出登录
-                  </Button>
+                  {link(user?.needsUpgrade ? 'upgradeReset' : 'recover', '忘记主密码？')}
+                  {user ? (
+                    <Button
+                      variant="danger"
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => perform(() => logout())}
+                    >
+                      退出登录
+                    </Button>
+                  ) : (
+                    policy && policy.mode !== 'closed' && link('register', '注册新账号')
+                  )}
                 </>
               ) : (
-                policy?.mode !== 'closed' && (
-                  <Button
-                    variant="link"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onClick={() => change(creating ? 'login' : 'register')}
-                  >
-                    {creating ? '已有账号，去登录' : '注册新账号'}
-                  </Button>
-                )
+                <>
+                  {!policy?.setup && link(home, user ? '返回解锁' : '返回登录')}
+                  {mode === 'upgrade' && link('upgradeReset', '忘记原主密码？')}
+                  {mode === 'upgradeReset' && link('upgrade', '已有主密码')}
+                  {mode === 'recover' && link('upgradeReset', '双密码账号恢复')}
+                </>
               )}
             </div>
+            {mode === home && (!user || user.needsUpgrade) && (
+              <div className="upgradeLink">{link('upgrade', '双密码账号首次升级')}</div>
+            )}
           </form>
         )}
         {(error || status) && <p role="alert">{error || status}</p>}
+        {!policy && error && !user && (
+          <Button
+            variant="link"
+            type="button"
+            onClick={() => {
+              setError('')
+              setRetry(retry + 1)
+            }}
+          >
+            重新加载
+          </Button>
+        )}
       </section>
     </main>
   )

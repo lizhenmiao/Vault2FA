@@ -13,7 +13,7 @@ interface ConfirmDialogProps {
   confirmText?: string
   pendingText?: string
   cancelText?: string
-  variant?: 'default' | 'destructive'
+  variant?: 'primary' | 'destructive'
   onConfirm: () => void | Promise<void>
 }
 
@@ -27,7 +27,7 @@ export function ConfirmDialog({
   confirmText = '确定',
   pendingText = '处理中…',
   cancelText = '取消',
-  variant = 'default',
+  variant = 'primary',
   onConfirm,
 }: ConfirmDialogProps) {
   const { busy, perform } = usePendingAction()
@@ -57,7 +57,7 @@ export function ConfirmDialog({
       error={error}
       footer={
         <>
-          <Button type="button" variant="outline" onClick={close} disabled={Boolean(busy)}>
+          <Button type="button" variant="secondary" onClick={close} disabled={Boolean(busy)}>
             {cancelText}
           </Button>
           <Button type="button" variant={variant} loading={Boolean(busy)} onClick={confirm}>

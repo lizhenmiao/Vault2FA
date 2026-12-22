@@ -2,14 +2,14 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useVault } from './hooks/useVault'
 import { VaultProvider } from './hooks/VaultProvider'
 import { VaultPage } from './pages/VaultPage'
-import { SettingsPage } from './pages/SettingsPage'
+import { AccountSettings } from './pages/SettingsPage'
+import { PERSONAL_SECTIONS, ADMIN_SECTIONS } from './pages/settings-sections'
 import { SettingsLayout } from './pages/SettingsLayout'
-import { UserManagementPage } from './pages/UserManagementPage'
-import { BrandCatalogPage } from './pages/BrandCatalogPage'
 import { BrandCatalogProvider } from './hooks/BrandCatalogProvider'
 import { AuthPage } from './pages/AuthPage'
 import { useEffect } from 'react'
 import './vault.css'
+import './settings.css'
 import { applyTheme } from '@/utils/theme'
 
 function RoutesBySession() {
@@ -27,15 +27,11 @@ function RoutesBySession() {
     <BrandCatalogProvider key={user.id} user={user}>
       <Routes>
         <Route path="/settings" element={<SettingsLayout />}>
-          <Route index element={<SettingsPage />} />
-          <Route
-            path="users"
-            element={user.admin ? <UserManagementPage /> : <Navigate replace to="/settings" />}
-          />
-          <Route
-            path="icons"
-            element={user.admin ? <BrandCatalogPage /> : <Navigate replace to="/settings" />}
-          />
+          <Route index element={<AccountSettings />} />
+          {[...PERSONAL_SECTIONS, ...(user.admin ? ADMIN_SECTIONS : [])].map(({ path, page: Page }) => (
+            <Route key={path} path={path} element={<Page />} />
+          ))}
+          <Route path="*" element={<Navigate replace to="/settings" />} />
         </Route>
         <Route path="/vault" element={<VaultPage />} />
         <Route path="*" element={<Navigate replace to="/vault" />} />

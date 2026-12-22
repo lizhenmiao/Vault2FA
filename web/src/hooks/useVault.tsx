@@ -16,9 +16,9 @@ import {
   uniqueAccounts,
   type Contents,
   type Snapshot,
-  type Header,
 } from '@/crypto/records'
 import { getItem, setItem, removeItem } from '@/storage/db'
+import type { AccessChange } from '@/crypto/access'
 import { useAutoLock } from './useAutoLock'
 
 const active = 'v3-active'
@@ -154,10 +154,13 @@ export function useStateMachine() {
     }
   }
 
-  async function unlock(password: string) {
-    if (!user) return
+  async function unlock(password: string, signedIn?: User) {
+    const owner = signedIn ?? user
+    if (!owner) return
     const current = generation.current
-    const { value, online } = await pull(user, true)
+    const { value, online } = signedIn
+      ? { value: await fetchSnapshot(owner), online: true }
+      : await pull(owner, true)
     const secret = await openHeader(value.header, password)
     let contents: Contents
     try {
@@ -170,10 +173,11 @@ export function useStateMachine() {
       secret.fill(0)
       return
     }
+    if (signedIn) connect(owner)
     key.current = secret
     setData(contents)
     setUnlocked(true)
-    if (online) await remember(user, value)
+    if (online) await remember(owner, value)
     else {
       snapshot.current = value
       setStatus('离线模式，仅可查看')
@@ -288,7 +292,10 @@ export function useStateMachine() {
   }
 
   async function addAccountsBatch(incoming: Account[], extra: string[] = []) {
-    const rows = uniqueAccounts(data.accounts, incoming).map((a) => ({ ...a, id: crypto.randomUUID() }))
+    const rows = uniqueAccounts(data.accounts, incoming).map((a) => ({
+      ...a,
+      id: crypto.randomUUID(),
+    }))
     const folders = [
       ...new Set([...data.folders, ...extra, ...rows.flatMap((a) => (a.folder ? [a.folder] : []))]),
     ]
@@ -304,11 +311,22 @@ export function useStateMachine() {
         .map((a) => ({ ...a, ...fields, id: a.id, updatedAt: new Date().toISOString() })),
     )
   }
-  async function rewrap(prev: Snapshot, header: Header) {
-    if (!user) return
-    const revision = await request<number>('vault', 'PUT', { revision: prev.revision, header })
-    lock()
-    await remember(user, { ...prev, revision, header })
+  /** 凭据与信封同时保存，禁止后台同步和过期确认覆盖当前快照。 */
+  async function changeAccess(payload: AccessChange) {
+    const prev = snapshot.current
+    const current = generation.current
+    if (!user || !key.current || !prev || user.email !== payload.email)
+      throw Error('请重新解锁保险库')
+    if (pending.current) throw Error('同步中，请稍后重试')
+    if (prev.revision !== payload.revision) throw Error('保险库已更新，请重新操作')
+    pending.current = true
+    try {
+      const revision = await request<number>('access/change', 'POST', payload)
+      if (current !== generation.current) return
+      await remember(user, { ...prev, revision, header: payload.header })
+    } finally {
+      pending.current = false
+    }
   }
   return {
     loading,
@@ -318,7 +336,6 @@ export function useStateMachine() {
     lastSyncedAt,
     syncing,
     minutes,
-    connect,
     unlock,
     lock,
     logout,
@@ -327,7 +344,7 @@ export function useStateMachine() {
     save,
     update,
     purgeAccounts,
-    rewrap,
+    changeAccess,
     addAccountsBatch,
     ...data,
     getSnapshot: () => snapshot.current,

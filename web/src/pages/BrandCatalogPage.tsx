@@ -8,7 +8,7 @@ import { Select } from '@/components/ui/Select'
 import { useBrandCatalog } from '@/hooks/brandCatalogContext'
 import { useOverlay } from '@/hooks/useOverlay'
 import { usePendingAction } from '@/hooks/usePendingAction'
-import { useToast } from '@/hooks/useToast'
+import { useSettingsNotice } from '@/hooks/useSettingsAction'
 import { message, useVault } from '@/hooks/useVault'
 import { brandAssetURL, type BrandSourceKind, type ManagedBrand } from '@/utils/brand-icon'
 
@@ -33,7 +33,7 @@ const DATE_FORMAT = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeS
 export function BrandCatalogPage() {
   const { request } = useVault()
   const { refresh: refreshCatalog } = useBrandCatalog()
-  const { toast, notify } = useToast()
+  const notify = useSettingsNotice()
   const editor = useOverlay<ManagedBrand | null>()
   const [entries, setEntries] = useState<ManagedBrand[]>()
   const [hosts, setHosts] = useState('')
@@ -41,6 +41,7 @@ export function BrandCatalogPage() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<IconFilter>('all')
   const [loadError, setLoadError] = useState('')
+  const [sourceError, setSourceError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const { busy, perform } = usePendingAction()
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
@@ -81,6 +82,7 @@ export function BrandCatalogPage() {
 
   async function saveSources(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setSourceError('')
     await perform('sources', saveAllowedHosts)
   }
 
@@ -94,6 +96,7 @@ export function BrandCatalogPage() {
       setHostsSaved(value)
       notify('已更新允许的图片来源')
     } catch (e) {
+      setSourceError(message(e))
       notify(message(e), true)
     }
   }
@@ -136,11 +139,10 @@ export function BrandCatalogPage() {
 
   return (
     <>
-      {toast}
       <section aria-labelledby="brand-catalog-title">
         <div className="spread brandCatalogTitle">
           <div>
-            <h2 id="brand-catalog-title">服务图标</h2>
+            <h2 id="brand-catalog-title">图标目录</h2>
             <p>图标和匹配规则对本站所有用户生效。</p>
           </div>
           <Button
@@ -205,7 +207,7 @@ export function BrandCatalogPage() {
                 <div className="line brandRowActions">
                   {brand.sourceKind !== 'upload' && (
                     <Button
-                      variant="link"
+                      variant="ghost"
                       aria-label={'刷新 ' + brand.name}
                       disabled={Boolean(busy)}
                       loading={busy === brand.id}
@@ -242,8 +244,9 @@ export function BrandCatalogPage() {
               placeholder="例如 example.com，cdn.example.com"
             />
           </Label>
+          {sourceError && <p role="alert">{sourceError}</p>}
           <Button
-            variant="secondary"
+            variant="primary"
             type="submit"
             disabled={!entries || Boolean(busy) || hosts === hostsSaved}
             loading={busy === 'sources'}
