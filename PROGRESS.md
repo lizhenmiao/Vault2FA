@@ -6,6 +6,8 @@
 
 ## 2.0 多用户 Web 与 PWA
 
+- 2026-12-22 10:04 ✅ 已完成 [v1.0.0 发布](https://github.com/lizhenmiao/Vault2FA/releases/tag/v1.0.0)。标签指向 e115948，CI、前端浏览器回归、单用户试构建、两版镜像发布及 7 个二进制构建均通过。已从 GHCR 读取并核对 Linux AMD64、ARM64 清单，single 摘要为 `sha256:c11c4e110dc17a6983dee585cfdb064b72196bd2238c43fb59f66be853df4eae`，latest 摘要为 `sha256:6e0b288d6a178768ac396420239c4c6ce0cea55674590c0cab3b1124f84bb1b0`。未删除历史镜像，未切换线上部署。TODO：更新仍声明 Node.js 20 运行时的 Actions。
+
 - 2026-12-22 09:56 发布准备。两版锁文件更新 React Router 与 protobufjs，生产依赖审计均为 0。单用户补丁在独立源码上通过 Go 测试与 vet。本机查询构建历史时 BuildKit 异常退出，已恢复 Docker Desktop 并确认 Vault2FA 服务健康。单用户前端改为构建机原生构建，Go 交叉编译，两种架构转至 GitHub Actions 验证。
 
 - 2026-12-22 09:45 ✅ 已完成双镜像发布配置的本地准备。正式版本 Git 标签仅更新多用户镜像 latest，单用户镜像 single 由 master 手动触发，默认只验证构建。单用户源码固定在 v0.0.1 对应提交 752988b，构建前应用日志修复补丁。已在独立源码副本验证补丁可应用、合成日志回归测试和 go vet，工作流 YAML 结构与标签样例检查通过。尚未执行 GitHub Actions 或构建修复后的单用户镜像，未提交、打标签、发布或清理远程镜像。
