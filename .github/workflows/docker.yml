@@ -43,11 +43,11 @@ jobs:
           go-version-file: single-source/server/go.mod
           cache-dependency-path: single-source/server/go.sum
 
-      - name: 应用单用户日志修复并运行回归测试
+      - name: 应用单用户构建和日志补丁并运行回归测试
         if: github.event_name == 'workflow_dispatch'
         working-directory: single-source
         run: |
-          git apply ../.github/single-logging.patch
+          git apply ../.github/single-logging.patch ../.github/single-build.patch
           cd server
           go test ./...
           go vet ./...
