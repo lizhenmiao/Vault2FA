@@ -147,7 +147,14 @@ func TestIsolation(t *testing.T) {
 	}
 	var code string
 	call(a, "POST", "admin/invite", nil, 200, &code)
+	call(a, "PUT", "admin/domains", domainRule{Enabled: true, Domains: []string{"EXAMPLE.COM"}}, 200, nil)
+	reg(&client{}, "blocked@sub.example.com", code, 403)
 	reg(b, "b@example.com", code, 200)
+	call(b, "GET", "admin/domains", nil, 403, nil)
+	call(b, "PUT", "admin/domains", domainRule{Enabled: false}, 403, nil)
+	call(a, "PUT", "admin/policy", map[string]string{"mode": "open"}, 200, nil)
+	reg(&client{}, "blocked@sub.example.com", "", 403)
+	call(a, "PUT", "admin/policy", map[string]string{"mode": "invite"}, 200, nil)
 	reg(&client{}, "c@example.com", code, 403)
 	call(b, "GET", "admin/users", nil, 403, nil)
 	call(b, "GET", "admin/brand-icons", nil, 403, nil)
@@ -290,6 +297,9 @@ func TestIsolation(t *testing.T) {
 	if len(users) != 2 || users[1].LastLoginAt == nil {
 		t.Fatal("管理员应能查看最近登录时间")
 	}
+	call(a, "DELETE", "admin/users/"+b.ID+"/sessions", nil, 200, nil)
+	call(newLogin, "GET", "me", nil, 401, nil)
+	call(a, "DELETE", "admin/users/"+a.ID+"/sessions", nil, 403, nil)
 	call(a, "PUT", "vault", delta{Revision: 5, Header: full.Header}, 400, nil)
 	// 模拟原双密码记录，检查迁移、改密和恢复时的密文与版本。
 	salt := digest("test-salt")

@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS v2_policy (
   mode text NOT NULL DEFAULT 'invite' CHECK (mode IN ('invite','open','closed'))
 );
 ALTER TABLE v2_policy ADD COLUMN IF NOT EXISTS auth_scope uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE v2_policy ADD COLUMN IF NOT EXISTS restrict_domains boolean NOT NULL DEFAULT false;
+ALTER TABLE v2_policy ADD COLUMN IF NOT EXISTS domains text[] NOT NULL DEFAULT '{}';
 INSERT INTO v2_policy DEFAULT VALUES ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS v2_invites (
   digest bytea PRIMARY KEY, expires timestamptz NOT NULL

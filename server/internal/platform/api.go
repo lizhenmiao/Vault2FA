@@ -95,6 +95,9 @@ func New(ctx context.Context, db *pgxpool.Pool, secure bool, bootstrap string, b
 	r.Post("/access/upgrade", a.route(false, a.replaceAccess))
 	r.Post("/access/recover", a.route(false, a.replaceAccess))
 	r.Post("/access/change", a.route(true, a.replaceAccess))
+	r.Get("/admin/domains", a.route(true, a.domains))
+	r.Put("/admin/domains", a.route(true, a.domains))
+	r.Delete("/admin/users/{id}/sessions", a.route(true, a.revokeUserSessions))
 	r.Get("/devices", a.route(true, a.devices))
 	r.Delete("/devices/{id}", a.route(true, a.revoke))
 	r.Get("/vault", a.route(true, a.pull))
@@ -219,7 +222,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 	}
 	defer tx.Rollback(ctx)
 	var mode string
-	if err = tx.QueryRow(ctx, "SELECT mode FROM v2_policy FOR UPDATE").Scan(&mode); err != nil {
+	var rule domainRule
+	if err = tx.QueryRow(ctx, "SELECT mode,restrict_domains,domains FROM v2_policy FOR UPDATE").Scan(&mode, &rule.Enabled, &rule.Domains); err != nil {
 		return err
 	}
 	var first bool
@@ -232,6 +236,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 		}
 	} else if mode == "closed" {
 		return denied
+	} else if !rule.allows(email) {
+		return failure{403, "该邮箱域名不在注册白名单内，请联系管理员"}
 	} else if mode == "invite" {
 		tag, err := tx.Exec(ctx, "DELETE FROM v2_invites WHERE digest=$1 AND expires>now()", digest(b.Invite))
 		if err != nil {

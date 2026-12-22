@@ -11,6 +11,37 @@ func proofFixture(value byte) string {
 	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32))
 }
 
+func TestDomainRule(t *testing.T) {
+	rule := domainRule{Enabled: true, Domains: []string{" Example.COM ", "example.com", "school.example.org"}}
+	if rule.normalize() != nil || len(rule.Domains) != 2 {
+		t.Fatal("域名规范化失败")
+	}
+	for _, email := range []string{"A@EXAMPLE.COM", "b@school.example.org"} {
+		if !rule.allows(email) {
+			t.Fatal("应允许完整域名")
+		}
+	}
+	for _, email := range []string{"a@sub.example.com", "b@badexample.com", "c@example.com.other", "d@example.org", "admin"} {
+		if rule.allows(email) {
+			t.Fatal("不应放行其他域名")
+		}
+	}
+	rule.Enabled = false
+	if !rule.allows("user@sub.example.com") {
+		t.Fatal("关闭限制不应影响注册")
+	}
+	for _, name := range []string{"*.example.com", "@example.com", "https://example.org", "localhost", "example.com.", "test..org", "127.0.0.1", "-a.example"} {
+		rule.Domains = []string{name}
+		if rule.normalize() == nil {
+			t.Fatalf("应拒绝 %s", name)
+		}
+	}
+	rule = domainRule{Enabled: true}
+	if rule.normalize() == nil {
+		t.Fatal("启用时禁止空名单")
+	}
+}
+
 func TestAccessUpdate(t *testing.T) {
 	b := accessUpdate{}
 	raw, _ := json.Marshal(map[string]any{"email": "test@example.com", "proof": "synthetic-password", "loginProof": proofFixture(1), "recoveryProof": proofFixture(2), "revision": 2})
