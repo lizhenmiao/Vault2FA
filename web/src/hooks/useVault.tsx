@@ -17,13 +17,11 @@ import {
   type Contents,
   type Snapshot,
 } from '@/crypto/records'
-import { getItem, setItem, removeItem } from '@/storage/db'
+import { ACTIVE_USER_KEY, clearVaultCache, readVaultCache, saveVaultCache } from '@/storage/vault'
 import type { AccessChange } from '@/crypto/access'
 import { useAutoLock } from './useAutoLock'
 
-const active = 'v3-active'
-const cacheID = (u: User) => 'v3:' + u.id
-const empty: Contents = { accounts: [], folders: [] }
+const EMPTY_CONTENTS: Contents = { accounts: [], folders: [] }
 
 export function message(e: unknown) {
   if (e instanceof TypeError || (e instanceof DOMException && e.name === 'TimeoutError'))
@@ -36,7 +34,7 @@ export function useStateMachine() {
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<User | null>(null)
   const [unlocked, setUnlocked] = useState(false)
-  const [data, setData] = useState(empty)
+  const [data, setData] = useState(EMPTY_CONTENTS)
   const [minutes, setMinutes] = useState(5)
   const [status, setStatus] = useState('')
   const [lastSyncedAt, setLastSyncedAt] = useState<number>()
@@ -49,7 +47,7 @@ export function useStateMachine() {
     generation.current++
     key.current?.fill(0)
     key.current = null
-    setData(empty)
+    setData(EMPTY_CONTENTS)
     setUnlocked(false)
   }, [])
   useAutoLock(lock, minutes, unlocked)
@@ -60,8 +58,7 @@ export function useStateMachine() {
       snapshot.current = null
       setLastSyncedAt(undefined)
       setUser(null)
-      if (localStorage.getItem(active) === u.id) localStorage.removeItem(active)
-      void removeItem(cacheID(u)).catch(() => setStatus('无法清除本机缓存'))
+      void clearVaultCache(u.id).catch(() => setStatus('无法清除本机缓存'))
     },
     [lock],
   )
@@ -71,7 +68,7 @@ export function useStateMachine() {
       lock()
       snapshot.current = null
       setLastSyncedAt(undefined)
-      localStorage.setItem(active, u.id)
+      localStorage.setItem(ACTIVE_USER_KEY, u.id)
       setMinutes(Number(localStorage.getItem('lock:' + u.id)) || 5)
       setUser(u)
       setStatus('')
@@ -81,7 +78,7 @@ export function useStateMachine() {
 
   useEffect(() => {
     let alive = true
-    const id = localStorage.getItem(active)
+    const id = localStorage.getItem(ACTIVE_USER_KEY)
     sessionStorage.removeItem('2fa-session-key')
     api<User>('me')
       .then((u) => {
@@ -90,12 +87,11 @@ export function useStateMachine() {
       .catch(async (e) => {
         if (!alive || !id) return
         if (e instanceof ApiError && e.status === 401) {
-          localStorage.removeItem(active)
-          await removeItem('v3:' + id)
+          await clearVaultCache(id)
           return
         }
-        const cached = await getItem<{ user: User }>('v3:' + id)
-        if (alive && cached) {
+        const cached = await readVaultCache(id)
+        if (alive && cached && localStorage.getItem(ACTIVE_USER_KEY) === id) {
           connect(cached.user)
           setStatus('离线模式，仅可查看')
         }
@@ -136,14 +132,14 @@ export function useStateMachine() {
     setLastSyncedAt(Date.now())
     setStatus('')
     try {
-      await setItem(cacheID(u), { user: u, value })
+      await saveVaultCache(u, value)
     } catch {
       setStatus('本机缓存失败，离线不可用')
     }
   }
 
   async function pull(u: User, offline: boolean) {
-    const cached = await getItem<{ value: Snapshot }>(cacheID(u)).catch(() => null)
+    const cached = await readVaultCache(u.id).catch(() => null)
     const previous = snapshot.current ?? cached?.value
     try {
       return { value: await fetchSnapshot(u, previous), online: true }
@@ -226,7 +222,7 @@ export function useStateMachine() {
     if (!user) return
     const refresh = () => refreshNow()
     const changed = (e: StorageEvent) => {
-      if (e.key === active && e.newValue !== user.id) {
+      if (e.key === ACTIVE_USER_KEY && e.newValue !== user.id) {
         lock()
         location.reload()
       }
