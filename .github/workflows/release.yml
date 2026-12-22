@@ -126,14 +126,19 @@ jobs:
         uses: softprops/action-gh-release@v1
         with:
           files: dist/*/**
+          name: Vault2FA ${{ github.ref_name }} · 多用户正式版
           body: |
-            Vault2FA 多用户版使用 PostgreSQL，登录和解锁使用同一个主密码。
+            Vault2FA 多用户正式版。每个账号拥有独立的加密保险库，使用同一个主密码登录和解锁。
 
-            **已有部署请先备份并核对数据库结构，再切换镜像。** 仍使用双密码的账号需先在过渡版本完成切换。仍使用带前缀表名的多用户部署需停写后执行一次独立 SQL 脚本。全新安装或已完成改名的实例请跳过脚本。
+            支持 TOTP、二维码导入、加密备份、恢复码、离线 PWA、多设备同步及用户管理。使用 PostgreSQL 存储账号和加密记录。
 
-            [部署、迁移与回滚说明](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md#已有-postgresql-部署的一次性表名迁移)
+            Docker 镜像支持 Linux AMD64 和 ARM64。
+
+            ```
+            ghcr.io/lizhenmiao/vault2fa:latest
+            ```
           draft: false
           prerelease: false
-          generate_release_notes: true
+          generate_release_notes: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
