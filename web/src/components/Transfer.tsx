@@ -126,7 +126,7 @@ export function Transfer({ open, close }: { open: boolean; close: (count?: numbe
                 {row.issuer} · {row.label} {row.deletedAt ? '（已删除）' : ''}
               </Label>
             ))}
-            <Button variant="plain" type="button" disabled={Boolean(busy)} onClick={() => setPreview(undefined)}>
+            <Button variant="ghost" type="button" disabled={Boolean(busy)} onClick={() => setPreview(undefined)}>
               重新选择
             </Button>
           </>

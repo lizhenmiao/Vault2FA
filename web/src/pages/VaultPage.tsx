@@ -1,3 +1,4 @@
+import { readLayout, saveLayout } from '@/utils/layout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { FolderSelect } from '@/components/ui/Select'
@@ -46,6 +47,7 @@ const views = ['全部账户', '收藏', '最近使用', '回收站']
 type Dialog =
   | 'new'
   | 'edit'
+  | 'note'
   | 'qr'
   | 'delete'
   | 'import'
@@ -56,7 +58,6 @@ type Dialog =
   | 'tag'
   | 'sort'
 const colors = ['#225bff', '#8a4df2', '#ef8700', '#16a792']
-const layoutKey = 'vault-layout'
 const FORM_DETAILS: Partial<Record<Dialog, { title: string; loading: string; description?: string }>> = {
   folder: { title: '新建文件夹', loading: '创建中…' },
   manage: { title: '管理文件夹', loading: '保存中…', description: '移除文件夹时，其中的账户会回到未分类。' },
@@ -100,13 +101,7 @@ export function VaultPage() {
   const purgeTarget = trashDeletion.value
   const form = dialog && FORM_DETAILS[dialog]
   const [sort, setSort] = useState('name')
-  const [cards, setCards] = useState(() => {
-    try {
-      return localStorage.getItem(layoutKey) !== 'list'
-    } catch {
-      return true
-    }
-  })
+  const [cards, setCards] = useState(() => readLayout() === 'grid')
   const [picked, setPicked] = useState<string[] | null>(null)
   const [cursor, setCursor] = useState(-1)
   const [recent, setRecent] = useState<Record<string, string>>({})
@@ -130,10 +125,15 @@ export function VaultPage() {
     const next = !cards
     setCards(next)
     try {
-      localStorage.setItem(layoutKey, next ? 'grid' : 'list')
+      saveLayout(next ? 'grid' : 'list')
     } catch {
       // 本地存储不可用时，本次仍可切换视图。
     }
+  }
+  function clearSearch() {
+    setQuery('')
+    setCursor(-1)
+    input.current?.focus()
   }
   function go(index: number) {
     setView(index)
@@ -158,7 +158,7 @@ export function VaultPage() {
       }
     })
   }
-  function openAccount(action: 'edit' | 'qr' | 'delete', accountId: string) {
+  function openAccount(action: 'edit' | 'note' | 'qr' | 'delete', accountId: string) {
     setID(accountId)
     setDialog(action)
   }
@@ -312,12 +312,12 @@ export function VaultPage() {
         <div className="sideEnd">
           <div className="syncPanel">
             <Button
-              variant="plain"
-              className="line sync"
+              variant="link"
+              className="sync"
               disabled={v.syncing}
               onClick={() => void syncNow()}
             >
-              <RefreshCw aria-hidden="true" />
+              <RefreshCw className={v.syncing ? 'motion-safe:animate-spin' : undefined} aria-hidden />
               {v.syncing ? '正在同步…' : v.status ? '重试同步' : '立即同步'}
             </Button>
             <p className="syncTime">
@@ -332,7 +332,7 @@ export function VaultPage() {
               )}
             </p>
           </div>
-          <Link className="profile" to="/settings" title={v.user?.email}>
+          <Link className="profile" aria-label="打开设置" to="/settings" title={v.user?.email}>
             <b>{v.user?.email[0].toUpperCase()}</b>
             <span>{v.user?.email.split('@')[0]}</span>
             <Settings size={20} />
@@ -363,7 +363,11 @@ export function VaultPage() {
               }}
               placeholder="搜索服务、邮箱或标签"
             />
-            <kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+            {query ? (
+              <Button variant="icon" aria-label="清除搜索" onClick={clearSearch}><X /></Button>
+            ) : (
+              <kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+            )}
           </div>
           <Button
             variant="primary"
@@ -429,8 +433,8 @@ export function VaultPage() {
           {view === 3 && scoped.length > 0 && (
             <Button
               type="button"
-              variant="outline"
-              className="ml-auto text-destructive"
+              variant="danger"
+              className="ml-auto"
               disabled={Boolean(busy) || v.syncing}
               onClick={() => trashDeletion.show({ ids: scoped.map((row) => row.id) })}
             >
@@ -467,7 +471,7 @@ export function VaultPage() {
         </section>
         {picked && (
           <div className="batch line">
-            <Button variant="plain" onClick={() => setPicked(rows.map((a) => a.id))}>
+            <Button variant="ghost" onClick={() => setPicked(rows.map((a) => a.id))}>
               全选
             </Button>
             <span>已选 {selected.length}</span>
@@ -475,7 +479,7 @@ export function VaultPage() {
               <>
                 {view === 3 ? (
                   <Button
-                    variant="plain"
+                    variant="ghost"
                     loading={busy === 'restore-selected'}
                     disabled={Boolean(busy)}
                     onClick={() =>
@@ -486,23 +490,23 @@ export function VaultPage() {
                   </Button>
                 ) : (
                   <>
-                    <Button variant="plain" onClick={() => setDialog('move')}>
+                    <Button variant="ghost" onClick={() => setDialog('move')}>
                       移动
                     </Button>
-                    <Button variant="plain" onClick={() => setDialog('tag')}>
+                    <Button variant="ghost" onClick={() => setDialog('tag')}>
                       标签
                     </Button>
-                    <Button variant="plain" onClick={() => setDialog('batchDelete')}>
+                    <Button variant="danger" onClick={() => setDialog('batchDelete')}>
                       删除
                     </Button>
                   </>
                 )}
-                <Button variant="plain" onClick={() => downloadBackup(v.getSnapshot()!, selected)}>
+                <Button variant="ghost" onClick={() => downloadBackup(v.getSnapshot()!, selected)}>
                   加密导出
                 </Button>
               </>
             )}
-            <Button variant="plain" aria-label="取消选择" onClick={() => setPicked(null)}>
+            <Button variant="icon" aria-label="取消选择" onClick={() => setPicked(null)}>
               <X size={17} />
             </Button>
           </div>
@@ -527,6 +531,7 @@ export function VaultPage() {
                     )
                   }
                   edit={() => openAccount('edit', a.id)}
+                  viewNote={() => openAccount('note', a.id)}
                   exportQR={() => openAccount('qr', a.id)}
                   trash={() => openAccount('delete', a.id)}
                   favorite={() => void run(
@@ -563,7 +568,9 @@ export function VaultPage() {
                         ? '回收站为空'
                         : '文件夹为空'}
             </h2>
-            {view === 0 && !query ? (
+            {query ? (
+              <Button variant="link" onClick={clearSearch}>清除筛选，返回当前列表</Button>
+            ) : view === 0 ? (
               <>
                 <p>扫描二维码、手动输入，或从旧版 Vault2FA 导入。</p>
                 <Button variant="primary" onClick={() => setDialog('new')}>
@@ -602,6 +609,18 @@ export function VaultPage() {
             }
           }}
         />
+      )}
+      {dialog === 'note' && target?.note && !target.deletedAt && (
+        <BaseModal
+          key={dialogKey}
+          open={dialogOpen}
+          onClose={close}
+          title="账户备注"
+          compact
+        >
+          <p className="mb-3">{target.issuer} · {target.label}</p>
+          <div className="whitespace-pre-wrap wrap-anywhere select-text">{target.note}</div>
+        </BaseModal>
       )}
       {dialog === 'qr' && (
         <ExportQRDialog key={dialogKey} open={dialogOpen} account={target ?? null} onOpenChange={close} />
@@ -681,7 +700,7 @@ export function VaultPage() {
             <>
               {dialog === 'manage' && (
                 <Button
-                  variant="link"
+                  variant="danger"
                   type="button"
                   className="mr-auto"
                   disabled={Boolean(busy)}
@@ -694,7 +713,7 @@ export function VaultPage() {
               <Button variant="secondary" type="button" onClick={close} disabled={Boolean(busy)}>
                 取消
               </Button>
-              <Button variant="primary" type="submit" disabled={Boolean(busy)} loading={busy === dialog}>
+              <Button variant={dialog === 'batchDelete' ? 'destructive' : 'primary'} type="submit" disabled={Boolean(busy)} loading={busy === dialog}>
                 {busy === dialog ? form.loading : '确认'}
               </Button>
             </>

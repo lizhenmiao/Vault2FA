@@ -1,8 +1,8 @@
 import { Button } from '@/components/ui/Button'
 import { CheckMark } from '@/components/ui/Input'
 import { DropdownMenu, DropdownMenuItem } from '@/components/ui/DropdownMenu'
-import { useMemo, useRef } from 'react'
-import { Check, Copy, Ellipsis, Folder, Pencil, QrCode, Star, Trash2, Undo2 } from 'lucide-react'
+import { useMemo, useRef, type MouseEvent } from 'react'
+import { Check, Copy, Ellipsis, Folder, NotebookText, Pencil, QrCode, Star, Trash2, Undo2 } from 'lucide-react'
 import { generateTOTP, type Account } from '@/totp'
 import { ServiceIcon } from '@/components/ServiceIcon'
 
@@ -15,6 +15,7 @@ interface Props {
   checked: boolean
   toggle: () => void
   edit: () => void
+  viewNote: () => void
   exportQR: () => void
   trash: () => void
   favorite: () => void
@@ -24,6 +25,13 @@ interface Props {
   restoring: boolean
   actionsDisabled: boolean
   purge: () => void
+}
+
+/** 只在鼠标移入时测量被省略的文字，避免倒计时刷新触发布局计算。 */
+function showFullText({ currentTarget }: MouseEvent<HTMLElement>) {
+  currentTarget.title = currentTarget.scrollWidth > currentTarget.clientWidth
+    ? currentTarget.textContent ?? ''
+    : ''
 }
 
 /** 仅在时间步变化时重新计算令牌，每秒刷新倒计时。 */
@@ -43,6 +51,7 @@ export function AccountRow({
   checked,
   toggle,
   edit,
+  viewNote,
   exportQR,
   trash,
   favorite,
@@ -64,7 +73,7 @@ export function AccountRow({
     else if (!a.deletedAt) copy(codeFor(a))
   }
   return (
-    <div className={'account' + (a.deletedAt ? ' trashAccount' : '') + (copied || focused || checked ? ' highlight' : '')}>
+    <div data-copied={copied || undefined} className={'account' + (a.deletedAt ? ' trashAccount' : '') + (copied || focused || checked ? ' highlight' : '')}>
       <Button
         variant="plain"
         className="rowMain"
@@ -85,12 +94,12 @@ export function AccountRow({
           )}
         </span>
         <span className="identity">
-          <strong>
+          <strong onMouseEnter={showFullText}>
             {a.issuer}
             {a.alias ? ' · ' + a.alias : ''}
             {a.favorite && (selecting || a.deletedAt) && <Star size={14} className="favoriteStar" />}
           </strong>
-          <small>{a.label}</small>
+          <small onMouseEnter={showFullText}>{a.label}</small>
         </span>
         <span className="folderName">
           {a.folder && (
@@ -186,6 +195,12 @@ export function AccountRow({
                 <Pencil aria-hidden />
                 编辑账户
               </DropdownMenuItem>
+              {a.note?.trim() && (
+                <DropdownMenuItem onSelect={() => { nextDialog.current = viewNote }}>
+                  <NotebookText aria-hidden />
+                  查看备注
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => { nextDialog.current = exportQR }}>
                 <QrCode aria-hidden />
                 导出二维码
