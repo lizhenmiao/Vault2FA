@@ -113,7 +113,7 @@ describe('信封加密 - 保存数据', () => {
     const { vault, encryptionKey } = await createVault(USERNAME, password)
 
     // 添加一个模拟账户
-    const newData: VaultData = {
+    const contents: VaultData = {
       accounts: [
         {
           id: '1',
@@ -131,7 +131,7 @@ describe('信封加密 - 保存数据', () => {
       ],
     }
 
-    const updatedVault = await saveVaultData(vault, encryptionKey, newData)
+    const updatedVault = await saveVaultData(vault, encryptionKey, contents)
     const { data } = await unlockWithPassword(updatedVault, password)
 
     expect(data.accounts.length).toBe(1)
@@ -144,8 +144,8 @@ describe('信封加密 - 保存数据', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 10)) // 等待 10ms 确保时间戳不同
 
-    const newData: VaultData = { accounts: [] }
-    const updatedVault = await saveVaultData(vault, encryptionKey, newData)
+    const contents: VaultData = { accounts: [] }
+    const updatedVault = await saveVaultData(vault, encryptionKey, contents)
 
     expect(new Date(updatedVault.updatedAt).getTime()).toBeGreaterThan(
       new Date(vault.updatedAt).getTime()
@@ -155,14 +155,14 @@ describe('信封加密 - 保存数据', () => {
 
 describe('信封加密 - 更改登录密码', () => {
   it('应该成功更改登录密码', async () => {
-    const oldPassword = 'old-password-123'
-    const newPassword = 'new-password-456'
-    const { vault, recoveryCode } = await createVault(USERNAME, oldPassword)
+    const currentPassword = 'old-password-123'
+    const replacementPassword = 'new-password-456'
+    const { vault, recoveryCode } = await createVault(USERNAME, currentPassword)
 
     const { vault: updatedVault, loginHash } = await changePassword(
       vault,
-      oldPassword,
-      newPassword
+      currentPassword,
+      replacementPassword
     )
 
     // 登录哈希应该已更新
@@ -171,11 +171,11 @@ describe('信封加密 - 更改登录密码', () => {
 
     // 旧密码应该失效
     await expect(
-      unlockWithPassword(updatedVault, oldPassword)
+      unlockWithPassword(updatedVault, currentPassword)
     ).rejects.toThrow('解密失败')
 
     // 新密码应该可以解锁
-    const { data } = await unlockWithPassword(updatedVault, newPassword)
+    const { data } = await unlockWithPassword(updatedVault, replacementPassword)
     expect(data.accounts).toEqual([])
 
     // 恢复码应该仍然有效
@@ -205,9 +205,9 @@ describe('信封加密 - 更改登录密码', () => {
   })
 
   it('更改密码后保险库数据应该不变', async () => {
-    const oldPassword = 'old-password-123'
-    const newPassword = 'new-password-456'
-    const { vault, encryptionKey } = await createVault(USERNAME, oldPassword)
+    const currentPassword = 'old-password-123'
+    const replacementPassword = 'new-password-456'
+    const { vault, encryptionKey } = await createVault(USERNAME, currentPassword)
 
     // 添加数据
     const testData: VaultData = {
@@ -232,12 +232,12 @@ describe('信封加密 - 更改登录密码', () => {
     // 更改密码
     const { vault: updatedVault } = await changePassword(
       vaultWithData,
-      oldPassword,
-      newPassword
+      currentPassword,
+      replacementPassword
     )
 
     // 用新密码解锁，数据应该完整
-    const { data } = await unlockWithPassword(updatedVault, newPassword)
+    const { data } = await unlockWithPassword(updatedVault, replacementPassword)
     expect(data.accounts.length).toBe(1)
     expect(data.accounts[0].issuer).toBe('Test')
   })

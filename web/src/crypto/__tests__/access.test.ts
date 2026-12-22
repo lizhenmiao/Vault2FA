@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareSignIn } from '@/sync/access'
-import { accessProof, prepareChange, prepareUpgrade, recoveryValue } from '../access'
+import { accessProof, prepareChange, recoveryValue } from '../access'
 import { makeHeader, openHeader, encodeChanges, readBackup, type Header } from '../records'
 import { createAccountFromParsed } from '@/totp'
 
@@ -19,48 +19,14 @@ const account = createAccountFromParsed({
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('原样升级保留信封、密文和恢复码，拒绝错误凭据或不可读的条目', async () => {
-  const { header, key, code } = await makeHeader(master)
-  const snapshot = { header, revision: 7, items: await encodeChanges(key, [account], ['示例']) }
-  const before = JSON.stringify(snapshot)
-  const result = await prepareUpgrade(
-    identity,
-    snapshot,
-    master,
-    code.toLowerCase().replaceAll('-', ''),
-    false,
-  )
-  expect(result.payload).not.toHaveProperty('header')
-  expect(result.code).toBeUndefined()
-  expect(result.payload.loginProof).toBe(
-    await accessProof({ ...identity, email: ' TEST@example.com ' }, master, 'login'),
-  )
-  expect(result.payload.recoveryProof).toBe(await accessProof(identity, code, 'recovery'))
-  expect(result.payload.recoveryProof).not.toBe(await accessProof(identity, code, 'login'))
-  expect(result.payload.loginProof).not.toBe(
-    await accessProof({ ...identity, scope: 'other' }, master, 'login'),
-  )
-  await expect(prepareUpgrade(identity, snapshot, 'incorrect', code, false)).rejects.toThrow()
-  await expect(
-    prepareUpgrade(identity, snapshot, master, 'ABCD-2345-6789-EFGH', false),
-  ).rejects.toThrow()
-  await expect(
-    prepareUpgrade(
-      identity,
-      { ...snapshot, items: { wrong: snapshot.items[account.id] } },
-      master,
-      code,
-      false,
-    ),
-  ).rejects.toThrow()
-  expect(JSON.stringify(snapshot)).toBe(before)
-  const rotated = await prepareUpgrade(identity, snapshot, master, '', false)
-  if (!('header' in rotated.payload) || !rotated.code) throw Error('应换发恢复码')
-  expect(rotated.payload.header.master).toEqual(header.master)
-  expect(await openHeader(rotated.payload.header, rotated.code, true)).toEqual(key)
-  const reset = await prepareUpgrade(identity, snapshot, replacement, code, true)
-  if (!('header' in reset.payload)) throw Error('应生成新封装')
-  expect(await openHeader(reset.payload.header, replacement)).toEqual(key)
+it('认证值绑定部署、规范化邮箱和用途，恢复码允许省略分隔符', async () => {
+  const { code } = await makeHeader(master)
+  const login = await accessProof(identity, master, 'login')
+  expect(login).toBe(await accessProof({ ...identity, email: ' TEST@example.com ' }, master, 'login'))
+  expect(login).not.toBe(await accessProof({ ...identity, scope: 'other' }, master, 'login'))
+  const recovery = await accessProof(identity, code, 'recovery')
+  expect(recovery).not.toBe(await accessProof(identity, code, 'login'))
+  expect(recovery).toBe(await accessProof(identity, code.toLowerCase().replaceAll('-', ''), 'recovery'))
 }, 30000)
 
 it('注册、登录和自助恢复请求不包含主密码、恢复码或明文数据', async () => {
@@ -126,30 +92,14 @@ it('修改主密码与更换恢复码分别只重封装一份密钥', async () =
   expect(() => recoveryValue('bad')).toThrow()
 }, 30000)
 
-it('升级只在预检和提交时验证原独立密码，解锁失败不提交', async () => {
-  const { key, header, code } = await makeHeader(master)
+it('恢复码无法解开信封时只请求预检，不提交新凭据', async () => {
+  const { header } = await makeHeader(master)
+  const { code } = await makeHeader(replacement)
   const form = new FormData()
-  form.set('accountPassword', 'synthetic-account-password')
+  form.set('confirm', replacement)
   form.set('recovery', code)
-  const snapshot = { revision: 4, header, items: await encodeChanges(key, [account]) }
-  const paths: string[] = []
-  const bodies: string[] = []
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (path: string, init: RequestInit) => {
-      paths.push(path)
-      bodies.push(String(init.body))
-      return Response.json(path.endsWith('/preview') ? snapshot : { id: 'example' })
-    }),
-  )
-  await expect(prepareSignIn('upgrade', identity, 'wrong-master', form)).rejects.toThrow()
-  expect(paths).toEqual(['/api/access/preview'])
-  const upgrade = await prepareSignIn('upgrade', identity, master, form)
-  await upgrade.submit()
-  expect(paths.at(-1)).toBe('/api/access/upgrade')
-  for (const body of bodies) {
-    for (const value of [master, code, account.secret, header.master.ct])
-      expect(body).not.toContain(value)
-  }
-  expect(JSON.parse(bodies[2])).toMatchObject({ revision: 4, email: identity.email })
+  const request = vi.fn(async () => Response.json({ revision: 4, header }))
+  vi.stubGlobal('fetch', request)
+  await expect(prepareSignIn('recover', identity, replacement, form)).rejects.toThrow()
+  expect(request).toHaveBeenCalledTimes(1)
 }, 30000)

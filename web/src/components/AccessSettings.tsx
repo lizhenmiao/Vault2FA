@@ -12,22 +12,12 @@ import { RecoveryConfirmation } from './RecoveryConfirmation'
 
 /** 主密码与恢复码分别更换，确认之前不写入服务器。 */
 export function AccessSettings() {
-  const { user, getSnapshot, changeAccess, lock } = useVault()
+  const { user, getSnapshot, changeAccess } = useVault()
   const { busy, perform, error, setError } = useSettingsAction()
   const [action, setAction] = useState<'password' | 'recovery'>()
   const rotate = action === 'recovery'
   const [pending, setPending] = useState<{ code: string; payload: AccessChange }>()
   if (!user) return null
-  if (user.needsUpgrade)
-    return (
-      <section>
-        <h2>升级账号</h2>
-        <p>升级后可使用主密码登录、修改主密码和换发恢复码。</p>
-        <Button variant="secondary" onClick={lock}>
-          锁定后前往升级
-        </Button>
-      </section>
-    )
   const { email } = user
   function close() {
     setAction(undefined)

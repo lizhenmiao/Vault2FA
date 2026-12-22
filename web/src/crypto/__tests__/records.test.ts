@@ -25,12 +25,12 @@ const row = {
   folder: '日常',
 }
 it('旧文件与旧本机缓存都可导入，保留 TOTP 参数与软删除标记', async () => {
-  const old = await createVault('demo', 'example-old-password')
+  const fileVault = await createVault('demo', 'example-old-password')
   const deleted = { ...row, id: crypto.randomUUID(), deletedAt: new Date().toISOString() }
-  const vault = await saveVaultData(old.vault, old.encryptionKey, { accounts: [row, deleted] })
+  const vault = await saveVaultData(fileVault.vault, fileVault.encryptionKey, { accounts: [row, deleted] })
   for (const data of [
     await readBackup({ vault }, 'example-old-password', false),
-    await readBackup(vault, old.recoveryCode, true),
+    await readBackup(vault, fileVault.recoveryCode, true),
   ]) {
     expect(data.accounts).toEqual([row, deleted])
     vi.useFakeTimers()

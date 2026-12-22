@@ -1,15 +1,7 @@
 /** 认证派生与格式 3 的信封解密使用不同的盐和用途，密钥只在当前操作中使用。 */
 import { deriveLoginHash, deriveMasterKey } from './derive'
 import { generateRecoveryCode, isValidRecoveryCode, normalizeRecoveryCode } from './recovery'
-import {
-  checkMaster,
-  decodeItems,
-  makeHeader,
-  openHeader,
-  wrap,
-  type Header,
-  type Snapshot,
-} from './records'
+import { checkMaster, makeHeader, openHeader, wrap, type Header, type Snapshot } from './records'
 
 export interface Identity {
   email: string
@@ -43,13 +35,6 @@ export function recoveryValue(input: string) {
   return code
 }
 
-async function credentials(identity: Identity, master: string, code: string) {
-  return {
-    loginProof: await accessProof(identity, master, 'login'),
-    recoveryProof: await accessProof(identity, code, 'recovery'),
-  }
-}
-
 /** 注册和恢复都先展示恢复码，调用方只提交 payload。 */
 export async function prepareAccess(
   identity: Identity,
@@ -62,48 +47,9 @@ export async function prepareAccess(
     : undefined
   const { key, header, code } = await makeHeader(master, secret)
   key.fill(0)
-  return { code, payload: { header, ...(await credentials(identity, master, code)) } }
-}
-
-/** 已有账号必须在本机读通所有条目。正常迁移保留原信封与版本。 */
-export async function prepareUpgrade(
-  identity: Identity,
-  snapshot: Snapshot,
-  master: string,
-  recovery: string,
-  reset: boolean,
-) {
-  const { header, items } = snapshot
-  const key = await openHeader(header, reset ? recoveryValue(recovery) : master, reset)
-  try {
-    await decodeItems(key, items)
-    if (reset) {
-      const { code, header: replacement } = await makeHeader(master, key)
-      return {
-        code,
-        payload: { header: replacement, ...(await credentials(identity, master, code)) },
-      }
-    }
-    if (!recovery) {
-      const code = generateRecoveryCode()
-      const replacement = { ...header, recovery: await wrap(code, key) }
-      return {
-        code,
-        payload: { header: replacement, ...(await credentials(identity, master, code)) },
-      }
-    }
-    const code = recoveryValue(recovery)
-    const recovered = await openHeader(header, code, true)
-    try {
-      if (!key.every((byte, index) => byte === recovered[index]))
-        throw Error('恢复码与当前保险库不匹配')
-    } finally {
-      recovered.fill(0)
-    }
-    return { code: undefined, payload: await credentials(identity, master, code) }
-  } finally {
-    key.fill(0)
-  }
+  const loginProof = await accessProof(identity, master, 'login')
+  const recoveryProof = await accessProof(identity, code, 'recovery')
+  return { code, payload: { header, loginProof, recoveryProof } }
 }
 
 /** 修改主密码保留原恢复码，换发恢复码保留原主密码。 */

@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, ChevronRight, KeyRound, LockKeyhole } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LockKeyhole } from 'lucide-react'
 import { Brand } from '@/components/Brand'
 import { RecoveryConfirmation } from '@/components/RecoveryConfirmation'
 import { Button } from '@/components/ui/Button'
 import { Label } from '@/components/ui/Label'
-import { Input, Checkbox } from '@/components/ui/Input'
+import { Input } from '@/components/ui/Input'
 import { PasswordField } from '@/components/ui/PasswordField'
 import { usePendingAction } from '@/hooks/usePendingAction'
 import { message, useVault } from '@/hooks/useVault'
@@ -17,11 +17,9 @@ const titles = {
   register: '创建账号',
   unlock: '解锁保险库',
   recover: '重置主密码',
-  upgrade: '升级并登录',
-  upgradeReset: '重置主密码并升级',
 }
 
-/** 日常登录与历史账号升级入口分开，离线解锁不依赖注册策略。 */
+/** 离线解锁不依赖注册策略。 */
 export function AuthPage() {
   const { user, status, logout, unlock } = useVault()
   const home = user ? 'unlock' : 'login'
@@ -30,12 +28,10 @@ export function AuthPage() {
   const [policy, setPolicy] = useState<Policy>()
   const [retry, setRetry] = useState(0)
   const [error, setError] = useState('')
-  const [rotate, setRotate] = useState(false)
   const { busy, perform: run } = usePendingAction()
   const [pending, setPending] = useState<{ code: string; finish: () => Promise<void> }>()
   const creating = mode === 'register'
-  const upgrading = mode === 'upgrade' || mode === 'upgradeReset'
-  const resetting = mode === 'recover' || mode === 'upgradeReset'
+  const resetting = mode === 'recover'
   const setting = creating || resetting
   const locked = mode === 'unlock'
   useEffect(() => {
@@ -56,7 +52,6 @@ export function AuthPage() {
   }, [user, retry])
   function change(next: Mode) {
     setPending(undefined)
-    setRotate(false)
     setError('')
     setMode(next)
   }
@@ -105,9 +100,7 @@ export function AuthPage() {
     return (
       <Button variant="link" type="button" disabled={!!busy} onClick={() => change(target)}>
         {target === home && <ArrowLeft aria-hidden />}
-        {target === 'upgrade' && mode === home && <KeyRound aria-hidden />}
         {label}
-        {target === 'upgrade' && mode === home && <ChevronRight aria-hidden />}
       </Button>
     )
   }
@@ -119,7 +112,7 @@ export function AuthPage() {
           <RecoveryConfirmation
             code={pending.code}
             busy={!!busy}
-            confirm={creating ? '确认并完成注册' : upgrading ? '确认并完成升级' : '确认并完成重置'}
+            confirm={creating ? '确认并完成注册' : '确认并完成重置'}
             onConfirm={() => perform(pending.finish)}
             onCancel={() => change(mode)}
           />
@@ -130,11 +123,6 @@ export function AuthPage() {
               <p>
                 {policy?.setup ? '首次使用，请用初始化口令创建管理员账号。' : ''}
                 邮箱注册后不可修改。主密码用于登录和解锁。
-              </p>
-            )}
-            {upgrading && (
-              <p>
-                原登录密码仅用于服务器验证，请勿在此栏填写主密码。升级后只用主密码登录，其他设备将退出。
               </p>
             )}
             {resetting && <p>恢复后原恢复码和旧会话将失效，请保存新恢复码。</p>}
@@ -164,25 +152,7 @@ export function AuthPage() {
             {creating && (policy?.setup || policy?.mode === 'invite') && (
               <PasswordField name="invite" label={policy.setup ? '初始化口令' : '邀请码'} />
             )}
-            {upgrading && (
-              <PasswordField
-                name="accountPassword"
-                label="原登录密码"
-                placeholder="升级前用于登录的独立密码"
-              />
-            )}
-            {mode === 'upgrade' && (
-              <Label className="line">
-                <Checkbox
-                  name="rotate"
-                  checked={rotate}
-                  disabled={!!busy}
-                  onChange={(e) => setRotate(e.target.checked)}
-                />
-                恢复码已遗失，升级时换发
-              </Label>
-            )}
-            {(resetting || (mode === 'upgrade' && !rotate)) && (
+            {resetting && (
               <PasswordField name="recovery" label="恢复码" placeholder="XXXX-XXXX-XXXX-XXXX" />
             )}
             <PasswordField
@@ -205,7 +175,7 @@ export function AuthPage() {
             <div className="spread authLinks">
               {mode === home ? (
                 <>
-                  {link(user?.needsUpgrade ? 'upgradeReset' : 'recover', '忘记主密码？')}
+                  {link('recover', '忘记主密码？')}
                   {user ? (
                     <Button
                       variant="danger"
@@ -220,17 +190,9 @@ export function AuthPage() {
                   )}
                 </>
               ) : (
-                <>
-                  {!policy?.setup && link(home, user ? '返回解锁' : '返回登录')}
-                  {mode === 'upgrade' && link('upgradeReset', '忘记原主密码？')}
-                  {mode === 'upgradeReset' && link('upgrade', '已有主密码')}
-                  {mode === 'recover' && link('upgradeReset', '双密码账号恢复')}
-                </>
+                !policy?.setup && link(home, user ? '返回解锁' : '返回登录')
               )}
             </div>
-            {mode === home && (!user || user.needsUpgrade) && (
-              <div className="upgradeLink">{link('upgrade', '双密码账号首次升级')}</div>
-            )}
           </form>
         )}
         {(error || status) && <p role="alert">{error || status}</p>}

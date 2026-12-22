@@ -32,7 +32,7 @@ export function AccountSettings() {
   const { user } = useVault()
   const notify = useSettingsNotice()
   if (!user) return null
-  const { email, admin, needsUpgrade } = user
+  const { email, admin } = user
   return (
     <section>
       <div className="profileSummary">
@@ -52,7 +52,7 @@ export function AccountSettings() {
       </div>
       <SettingRow icon={Mail} title="登录邮箱" detail="账号创建后，登录邮箱不可修改。" />
       <SettingRow icon={BadgeCheck} title="账号权限" detail={admin ? '可管理用户、注册策略和服务图标。' : '仅可管理自己的保险库和设置。'} />
-      <SettingRow icon={KeyRound} title="登录方式" detail={needsUpgrade ? '双密码账号，请前往安全设置升级。' : '使用同一个主密码登录和解锁保险库。'} />
+      <SettingRow icon={KeyRound} title="登录方式" detail="使用同一个主密码登录和解锁保险库。" />
     </section>
   )
 }

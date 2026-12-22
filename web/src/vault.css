@@ -918,16 +918,11 @@ nav hr {
   flex-wrap: wrap;
   gap: 4px 12px;
 }
-.authLinks .link, .upgradeLink .link {
+.authLinks .link {
   min-height: 40px;
   font-size: 14px;
 }
-.upgradeLink {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-  text-align: center;
-}
-.upgradeLink .link, .domainList .icon {
+.domainList .icon {
   color: var(--mid);
 }
 
@@ -962,12 +957,6 @@ nav hr {
 .gatePanel .primary { min-height: 46px; font-size: 15px; margin-top: 4px; }
 .gatePanel .authLinks { margin-top: -8px; }
 .gatePanel .authLinks:empty { display: none; }
-.upgradeLink .link:hover { color: var(--blue); }
-.upgradeLink .link { width: 100%; }
-.upgradeLink .link svg:last-child { margin-left: auto; }
-.gatePanel .upgradeLink { margin-top: -8px; }
-.gatePanel .upgradeLink .link { justify-content: flex-start; }
-.gatePanel .upgradeLink .link:hover { text-decoration: none; }
 .gate form,
 .fields {
   display: flex;

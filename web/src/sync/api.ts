@@ -4,7 +4,6 @@ export interface User {
   email: string
   admin: boolean
   session: string
-  needsUpgrade?: boolean
 }
 export interface Policy {
   mode: 'open' | 'closed' | 'invite'

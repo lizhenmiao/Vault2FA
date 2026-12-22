@@ -45,7 +45,7 @@ import { FolderAccountsDialog } from '@/components/FolderAccountsDialog'
 
 const views = ['全部账户', '收藏', '最近使用', '回收站']
 type Dialog =
-  | 'new'
+  | 'add'
   | 'edit'
   | 'note'
   | 'qr'
@@ -176,7 +176,7 @@ export function VaultPage() {
       await navigator.clipboard.writeText(token)
       setCopied(a.id)
       const now = new Date().toISOString()
-      setRecent((old) => ({ ...old, [a.id]: now }))
+      setRecent((timestamps) => ({ ...timestamps, [a.id]: now }))
       if (!v.status) void v.update([a.id], { lastUsed: now }).catch(() => {})
     } catch {
       notify('复制失败，请检查浏览器剪贴板权限', true)
@@ -373,7 +373,7 @@ export function VaultPage() {
             variant="primary"
             className="add"
             aria-label="添加账户"
-            onClick={() => setDialog('new')}
+            onClick={() => setDialog('add')}
           >
             <Plus />
             <span>添加账户</span>
@@ -573,7 +573,7 @@ export function VaultPage() {
             ) : view === 0 ? (
               <>
                 <p>扫描二维码、手动输入，或从旧版 Vault2FA 导入。</p>
-                <Button variant="primary" onClick={() => setDialog('new')}>
+                <Button variant="primary" onClick={() => setDialog('add')}>
                   添加账户
                 </Button>
                 <Button variant="link" onClick={() => setDialog('import')}>
@@ -588,7 +588,7 @@ export function VaultPage() {
           </div>
         )}
       </main>
-      {(dialog === 'new' || (dialog === 'edit' && target && !target.deletedAt)) && (
+      {(dialog === 'add' || (dialog === 'edit' && target && !target.deletedAt)) && (
         <AccountEditor
           key={dialogKey}
           open={dialogOpen}

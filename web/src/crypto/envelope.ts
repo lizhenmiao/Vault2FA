@@ -218,13 +218,13 @@ async function decryptVaultData(
  *
  * @param vault - 当前加密的保险库
  * @param encryptionKey - 会话内的加密密钥（解锁时已派生，避免重复跑 Argon2id）
- * @param newVaultData - 新的保险库数据
+ * @param contents - 新的保险库数据
  * @returns 更新后的加密保险库
  */
 export async function saveVaultData(
   vault: EncryptedVault,
   encryptionKey: Uint8Array,
-  newVaultData: VaultData
+  contents: VaultData
 ): Promise<EncryptedVault> {
   // 1. 用加密密钥解开 DEK
   const wrappedKey = vault.wrappedKeys.password
@@ -235,7 +235,7 @@ export async function saveVaultData(
   )
 
   // 2. 用 DEK 加密新数据
-  const vaultBytes = stringToBytes(JSON.stringify(newVaultData))
+  const vaultBytes = stringToBytes(JSON.stringify(contents))
   const encryptedVault = await encrypt(vaultBytes, dek)
 
   // 3. 更新保险库（vault 密文更新，其余不变）
@@ -256,37 +256,37 @@ export async function saveVaultData(
  * 不需要重新加密整个 vault 数据。
  *
  * @param vault - 当前加密的保险库
- * @param oldPassword - 旧登录密码
- * @param newPassword - 新登录密码
+ * @param currentPassword - 旧登录密码
+ * @param replacementPassword - 新登录密码
  * @returns 更新后的加密保险库 + 新加密密钥 + 新登录哈希
  */
 export async function changePassword(
   vault: EncryptedVault,
-  oldPassword: string,
-  newPassword: string
+  currentPassword: string,
+  replacementPassword: string
 ): Promise<{ vault: EncryptedVault; encryptionKey: Uint8Array; loginHash: string }> {
-  if (!newPassword || newPassword.length < 8) {
+  if (!replacementPassword || replacementPassword.length < 8) {
     throw new Error('新登录密码至少 8 个字符')
   }
 
   // 1. 用旧密码解开 DEK
-  const oldEncryptionKey = await deriveEncryptionKey(
-    await deriveMasterKey(oldPassword, vault.username, vault.kdf)
+  const currentEncryptionKey = await deriveEncryptionKey(
+    await deriveMasterKey(currentPassword, vault.username, vault.kdf)
   )
   const wrappedKey = vault.wrappedKeys.password
   const dek = await decrypt(
     base64Decode(wrappedKey.nonce),
     base64Decode(wrappedKey.ct),
-    oldEncryptionKey
+    currentEncryptionKey
   )
 
   // 2. 用新密码派生新的加密密钥和登录哈希（用户名不变）
-  const masterKey = await deriveMasterKey(newPassword, vault.username, vault.kdf)
+  const masterKey = await deriveMasterKey(replacementPassword, vault.username, vault.kdf)
   const encryptionKey = await deriveEncryptionKey(masterKey)
   const loginHash = await deriveLoginHash(masterKey)
 
   // 3. 用新加密密钥重新包裹 DEK
-  const wrappedByNewPassword = await encrypt(dek, encryptionKey)
+  const wrappedByPassword = await encrypt(dek, encryptionKey)
 
   // 4. 更新保险库（只改 password 包裹和 loginHash，vault 数据不变）
   const updatedVault: EncryptedVault = {
@@ -295,8 +295,8 @@ export async function changePassword(
     wrappedKeys: {
       ...vault.wrappedKeys,
       password: {
-        nonce: base64Encode(wrappedByNewPassword.nonce),
-        ct: base64Encode(wrappedByNewPassword.ciphertext),
+        nonce: base64Encode(wrappedByPassword.nonce),
+        ct: base64Encode(wrappedByPassword.ciphertext),
       },
     },
     updatedAt: new Date().toISOString(),

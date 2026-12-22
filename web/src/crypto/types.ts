@@ -28,12 +28,7 @@ export interface WrappedKey {
 }
 
 /**
- * 加密的保险库（存储格式，v2）
- *
- * v2 相比 v1 的变化（双密钥派生架构）：
- *   - 新增 username：明文存储，作为登录密码派生加密密钥的 salt（非敏感）
- *   - 新增 loginHash：登录哈希，后端用它鉴权，无法反推加密密钥
- *   - wrappedKeys.password 不再需要独立 salt
+ * 格式 2 的单用户保险库。用户名参与密钥派生，导入时必须保留原值。
  */
 export interface EncryptedVault {
   version: number // 格式版本号（当前为 2）
