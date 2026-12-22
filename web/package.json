@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-naming.js",
     "preview": "vite preview",
     "test": "vitest run",
     "test:qr": "node scripts/verify-qr.js",

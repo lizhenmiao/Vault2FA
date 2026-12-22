@@ -10,7 +10,7 @@ x-postgres-password: &db-password ''
 x-bootstrap-code: &bootstrap-code ''
 
 # 相对路径以本文件所在目录为准。多实例部署时各自使用独立的目录、项目名和端口。
-name: vault2fa-v2
+name: vault2fa
 
 services:
   db:
