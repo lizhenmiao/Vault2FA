@@ -59,7 +59,11 @@ try {
       })
     }
     if (path === logoPath) return route.fulfill({ contentType: 'image/png', body: logo })
-    if (path === '/api/policy') return route.fulfill({ json: { mode: 'open', setup: false } })
+    if (path === '/api/policy') return route.fulfill({ json: { mode: 'open', setup: false, scope: 'test-scope' } })
+    if (path === '/api/access/change') {
+      snapshot.header = data.header
+      return route.fulfill({ json: ++snapshot.revision })
+    }
     if (path === '/api/register') {
       snapshot.header = data.header
       return route.fulfill({ json: user })
@@ -99,14 +103,11 @@ try {
   await page.goto(app.resolvedUrls.local[0])
   await button('注册新账号')
   await fill('email', user.email)
-  await fill('password', 'test-login-password')
   await fill('master', 'test-master-password')
   await fill('confirm', 'test-master-password')
   await button('创建账号')
   await page.locator('input[type=checkbox]').check()
   await button('确认并完成注册')
-  await fill('master', 'test-master-password')
-  await button('解锁保险库')
   const accountList = page.locator('.accounts')
   await accountList.waitFor()
   assert.equal(await accountList.evaluate((node) => getComputedStyle(node).display), 'grid')
@@ -262,6 +263,7 @@ try {
   await page.keyboard.press('Enter')
   const accountMenu = page.getByRole('menu')
   await accountMenu.getByRole('menuitem', { name: '编辑账户' }).waitFor()
+  assert.equal(await accountMenu.getByText('查看备注').count(), 0)
   assert.equal(await modal.count(), 0)
   await page.keyboard.press('Escape')
   await accountMenu.waitFor({ state: 'hidden' })
@@ -290,10 +292,25 @@ try {
     return result
   })
   assert.deepEqual(dimensions, { scrolled: true, panelScroll: 0, topFixed: true, bottomFixed: true, footerVisible: true })
+  const longLabel = 'long-account-identifier-for-the-vault-grid@example.com'
+  const note = '合成测试备注'
+  await editor.getByLabel('邮箱或账号').fill(longLabel)
+  await editor.getByLabel('备注').fill(note)
   await editor.getByRole('button', { name: '保存', exact: true }).click()
   await editor.waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 390, height: 844 })
   const beforeTrash = writes
+  const identity = google.locator('.identity small')
+  await identity.hover()
+  assert.equal(await identity.getAttribute('title'), longLabel)
+  assert.equal(await google.getByText(note).count(), 0)
+  await more.click()
+  await accountMenu.getByRole('menuitem', { name: '查看备注' }).click()
+  await modal.getByText(note, { exact: true }).waitFor()
+  assert.equal(await modal.locator('input').count(), 0)
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(writes, beforeTrash)
 
   for (const issuer of ['Google', 'Work', 'Home']) {
     await page.locator('.account').filter({ hasText: issuer }).getByRole('button', { name: /更多操作/ }).click()
@@ -332,6 +349,7 @@ try {
   console.log('已验证创建文件夹的加载、防重复提交和失败重试，以及回收站永久删除和清空')
   console.log('已验证文件夹批量移入、卡片收藏、下拉菜单键盘操作和弹窗固定操作栏')
   await verifySettings(page)
+  assert.equal(leaked, false)
 } finally {
   await browser.close()
   await app.close()
