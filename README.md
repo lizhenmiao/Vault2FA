@@ -83,7 +83,7 @@ docker compose ps
 | `ghcr.io/lizhenmiao/vault2fa:latest` | 多用户版，使用 PostgreSQL | 推送正式 Git 标签（如 `v1.0.0`）时从该提交构建 |
 | `ghcr.io/lizhenmiao/vault2fa:single` | 单用户版，使用本地文件、Git 或 WebDAV | 在 `master` 分支手动运行 Docker Build 并勾选 `publish_single` |
 
-单用户版固定使用 `v0.0.1` 对应提交 `752988b`，独立检出后应用[日志修复补丁](.github/single-logging.patch)，再运行 Go 测试和静态检查。首次发布前可不勾选 `publish_single`，只验证构建。原始 `0.0.1` 镜像可能在日志中记录凭据片段，请勿直接改标签分发。单用户版不使用本页的 PostgreSQL Compose 配置。
+单用户版固定使用 `v0.0.1` 对应提交 `752988b`，独立检出后应用[日志修复补丁](.github/single-logging.patch)和[依赖与交叉编译补丁](.github/single-build.patch)，再运行 Go 测试和静态检查。首次发布前可不勾选 `publish_single`，只验证构建。原始 `0.0.1` 镜像可能在日志中记录凭据片段，请勿直接改标签分发。单用户版不使用本页的 PostgreSQL Compose 配置。
 
 多用户版只更新 `latest`，不再生成短哈希或版本号镜像标签。Git 标签和二进制发布由各自的流程管理。发布前应通过 CI 并验证安装与迁移。已部署候选版且完成表名迁移的实例无需再次执行 SQL。确认已发布目标版本后，保留原数据库配置和挂载，更新应用镜像引用并执行下列命令。
 
