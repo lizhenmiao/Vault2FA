@@ -55,6 +55,11 @@ func (a *API) pull(w http.ResponseWriter, r *http.Request, u user) error {
 	if err != nil || after < 0 {
 		return invalid
 	}
+	return a.readSnapshot(w, r, u, after, nil)
+}
+
+// 升级预检不签发会话，仅在原认证记录仍有效时返回一致的密文快照。
+func (a *API) readSnapshot(w http.ResponseWriter, r *http.Request, u user, after int64, expected []byte) error {
 	ctx := r.Context()
 	tx, err := a.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -63,7 +68,10 @@ func (a *API) pull(w http.ResponseWriter, r *http.Request, u user) error {
 	defer tx.Rollback(ctx)
 	out := pullResult{delta: delta{Items: map[string]box{}, Header: &header{}}}
 	var purgedRevision int64
-	if err = tx.QueryRow(ctx, "SELECT revision,header,purged_revision FROM v2_users WHERE id=$1", u.ID).Scan(&out.Revision, out.Header, &purgedRevision); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT revision,header,purged_revision FROM v2_users WHERE id=$1 AND NOT disabled AND ($2::bytea IS NULL OR password_hash=$2)", u.ID, expected).Scan(&out.Revision, out.Header, &purgedRevision); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return expired
+		}
 		return err
 	}
 	if after > out.Revision {
@@ -103,9 +111,9 @@ func (a *API) push(w http.ResponseWriter, r *http.Request, u user) error {
 		return invalid
 	}
 	purging := len(b.Purge) > 0
-	updating := b.Header != nil || len(b.Items) > 0
+	updating := len(b.Items) > 0
 	// 永久删除单独提交，避免同一请求同时修改和删除密文。
-	if purging == updating || (b.Header != nil && !b.Header.valid()) {
+	if purging == updating || b.Header != nil {
 		return invalid
 	}
 	for _, id := range b.Purge {
@@ -125,13 +133,16 @@ func (a *API) push(w http.ResponseWriter, r *http.Request, u user) error {
 	}
 	defer tx.Rollback(ctx)
 	var next int64
-	err = tx.QueryRow(ctx, `UPDATE v2_users SET revision=revision+1,header=coalesce($1::jsonb,header),
- purged_revision=CASE WHEN $4 THEN revision+1 ELSE purged_revision END
- WHERE id=$2 AND revision=$3 AND NOT disabled RETURNING revision`, b.Header, u.ID, b.Revision, purging).Scan(&next)
+	err = tx.QueryRow(ctx, `UPDATE v2_users SET revision=revision+1,
+ purged_revision=CASE WHEN $1 THEN revision+1 ELSE purged_revision END
+ WHERE id=$2 AND revision=$3 AND NOT disabled RETURNING revision`, purging, u.ID, b.Revision).Scan(&next)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return failure{409, "其他设备已更新，请同步后重试"}
 	}
 	if err != nil {
+		return err
+	}
+	if err = checkSession(ctx, tx, u); err != nil {
 		return err
 	}
 	if purging {
@@ -150,11 +161,6 @@ func (a *API) push(w http.ResponseWriter, r *http.Request, u user) error {
 	}
 	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
-	}
-	if b.Header != nil {
-		if _, err = tx.Exec(ctx, "DELETE FROM v2_sessions WHERE owner_id=$1 AND id<>$2", u.ID, u.Session); err != nil {
-			return err
-		}
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return err

@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lizhenmiao/vault2fa/internal/brandicon"
+	"golang.org/x/time/rate"
 )
 
 // 在独立、随机命名的测试 schema 内验证数据库事务和真实会话。
@@ -101,8 +102,15 @@ func TestIsolation(t *testing.T) {
 		user
 		cookie *http.Cookie
 	}
+	// 顺序执行的认证请求遵循服务端限速，避免快速测试机出现偶发 429。
+	pacing := rate.NewLimiter(2, 10)
 	call := func(c *client, method, path string, body interface{}, status int, dst interface{}) {
 		t.Helper()
+		if method == "POST" && (path == "register" || path == "login" || len(path) >= 7 && path[:7] == "access/") {
+			if err := pacing.Wait(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
 		b, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
@@ -130,7 +138,7 @@ func TestIsolation(t *testing.T) {
 	encoded := func(n int) string { return base64.StdEncoding.EncodeToString(make([]byte, n)) }
 	wrapped := wrap{box: box{Nonce: encoded(12), CT: encoded(48)}, Salt: encoded(32)}
 	reg := func(c *client, email, invite string, status int) {
-		call(c, "POST", "register", map[string]interface{}{"email": email, "password": "dummy-long-password", "invite": invite, "header": header{Format: 3, Master: wrapped, Recovery: wrapped}}, status, &c.user)
+		call(c, "POST", "register", map[string]interface{}{"email": email, "loginProof": proofFixture(1), "recoveryProof": proofFixture(2), "invite": invite, "header": header{Format: 3, Master: wrapped, Recovery: wrapped}}, status, &c.user)
 	}
 	a, b := &client{}, &client{}
 	reg(a, "a@example.com", setup, 200)
@@ -257,25 +265,72 @@ func TestIsolation(t *testing.T) {
 	call(&client{user: b.user, cookie: a.cookie}, "PUT", "vault", d, 401, nil)
 	call(a, "PUT", "admin/users/"+b.ID, map[string]bool{"disabled": true}, 200, nil)
 	call(b, "GET", "vault?after=0", nil, 401, nil)
-	for _, tc := range []struct{ email, password, want string }{
-		{"b@example.com", "wrong-password", "邮箱或登录密码错误，请核对后重试"},
-		{"unknown@example.com", "dummy-long-password", "邮箱或登录密码错误，请核对后重试"},
-		{"b@example.com", "dummy-long-password", "账号已停用，请联系管理员"},
+	call(&client{}, "POST", "access/preview", map[string]string{"email": b.Email, "proof": proofFixture(2), "action": "recover"}, 403, nil)
+	for _, tc := range []struct{ email, proof, want string }{
+		{"b@example.com", proofFixture(3), badAccess.message},
+		{"unknown@example.com", proofFixture(1), badAccess.message},
+		{"b@example.com", proofFixture(1), "账号已停用，请联系管理员"},
 	} {
 		c := &client{}
 		var result struct{ Error string }
-		call(c, "POST", "login", map[string]string{"email": tc.email, "password": tc.password}, 403, &result)
+		call(c, "POST", "login", map[string]string{"email": tc.email, "proof": tc.proof}, 403, &result)
 		if result.Error != tc.want || c.cookie != nil {
 			t.Fatalf("登录失败提示或会话不正确：%q", result.Error)
 		}
 	}
 	call(a, "PUT", "admin/users/"+b.ID, map[string]bool{"disabled": false}, 200, nil)
 	newLogin := &client{}
-	call(newLogin, "POST", "login", map[string]string{"email": "b@example.com", "password": "dummy-long-password"}, 200, &newLogin.user)
+	call(newLogin, "POST", "login", map[string]string{"email": "b@example.com", "proof": proofFixture(1)}, 200, &newLogin.user)
 	if newLogin.ID != b.ID || newLogin.cookie == nil {
 		t.Fatal("重新启用后应能创建新会话")
 	}
 	call(b, "GET", "vault?after=0", nil, 401, nil)
+	var users []struct{ LastLoginAt *string }
+	call(a, "GET", "admin/users", nil, 200, &users)
+	if len(users) != 2 || users[1].LastLoginAt == nil {
+		t.Fatal("管理员应能查看最近登录时间")
+	}
+	call(a, "PUT", "vault", delta{Revision: 5, Header: full.Header}, 400, nil)
+	// 模拟原双密码记录，检查迁移、改密和恢复时的密文与版本。
+	salt := digest("test-salt")
+	if _, err = db.Exec(ctx, "UPDATE v2_users SET salt=$1,password_hash=$2,recovery_hash=NULL WHERE id=$3", salt, hash("test-account-password", salt), b.ID); err != nil {
+		t.Fatal(err)
+	}
+	c := &client{}
+	check := accessCheck{Email: b.Email, Proof: "test-account-password"}
+	var preview delta
+	call(c, "POST", "access/preview", map[string]string{"email": b.Email, "proof": check.Proof, "action": "upgrade"}, 200, &preview)
+	if c.cookie != nil || preview.Revision != 2 || len(preview.Items) != 2 {
+		t.Fatal("预检应只返回密文")
+	}
+	upgrade := accessUpdate{accessCheck: check, Revision: 1, credentials: credentials{proofFixture(3), proofFixture(4)}}
+	call(c, "POST", "access/upgrade", upgrade, 409, nil)
+	upgrade.Revision = 2
+	call(c, "POST", "access/upgrade", upgrade, 200, &c.user)
+	call(c, "POST", "access/upgrade", upgrade, 403, nil)
+	var migrated delta
+	call(c, "GET", "vault?after=0", nil, 200, &migrated)
+	if migrated.Revision != preview.Revision || *migrated.Header != *preview.Header || migrated.Items["one"] != item || c.ID != b.ID {
+		t.Fatal("迁移必须保留信封、版本、条目和用户标识")
+	}
+	updated := *migrated.Header
+	updated.Master.Salt = proofFixture(5)
+	change := accessUpdate{accessCheck: accessCheck{b.Email, proofFixture(3)}, Revision: 2, Header: &updated, credentials: credentials{LoginProof: proofFixture(6)}}
+	call(c, "POST", "access/change", change, 200, nil)
+	call(&client{}, "POST", "login", change.accessCheck, 403, nil)
+	recovered := &client{}
+	recoveryCheck := map[string]string{"email": b.Email, "proof": proofFixture(4), "action": "recover"}
+	call(recovered, "POST", "access/preview", recoveryCheck, 200, nil)
+	updated.Master.Salt = proofFixture(7)
+	updated.Recovery.Salt = proofFixture(8)
+	reset := accessUpdate{accessCheck: accessCheck{b.Email, proofFixture(4)}, Revision: 3, Header: &updated, credentials: credentials{proofFixture(9), proofFixture(10)}}
+	call(recovered, "POST", "access/recover", reset, 200, &recovered.user)
+	call(c, "GET", "me", nil, 401, nil)
+	call(&client{}, "POST", "access/preview", recoveryCheck, 403, nil)
+	call(recovered, "GET", "vault?after=0", nil, 200, &migrated)
+	if migrated.Revision != 4 || *migrated.Header != updated || migrated.Items["one"] != item {
+		t.Fatal("重置后应保留密文并更新两份封装")
+	}
 	call(a, "POST", "logout", nil, 200, nil)
 	call(a, "GET", "me", nil, 401, nil)
 }

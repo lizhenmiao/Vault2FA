@@ -1,0 +1,47 @@
+package platform
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"testing"
+)
+
+func proofFixture(value byte) string {
+	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32))
+}
+
+func TestAccessUpdate(t *testing.T) {
+	b := accessUpdate{}
+	raw, _ := json.Marshal(map[string]any{"email": "test@example.com", "proof": "synthetic-password", "loginProof": proofFixture(1), "recoveryProof": proofFixture(2), "revision": 2})
+	if err := json.Unmarshal(raw, &b); err != nil || b.Email == "" || b.Proof == "" {
+		t.Fatal("请求字段解析失败")
+	}
+	wrapped := wrap{box: box{Nonce: base64.StdEncoding.EncodeToString(make([]byte, 12)), CT: base64.StdEncoding.EncodeToString(make([]byte, 48))}, Salt: proofFixture(3)}
+	current := header{Format: 3, Master: wrapped, Recovery: wrapped}
+	if b.validate("upgrade", current) != nil || b.validate("recover", current) == nil || b.validate("change", current) == nil {
+		t.Fatal("仅原样升级可以省略信封")
+	}
+	next := current
+	next.Master.Salt = proofFixture(4)
+	b.Header = &next
+	if b.validate("recover", current) == nil || b.validate("change", current) == nil {
+		t.Fatal("不能替换未变更封装的认证值")
+	}
+	next.Recovery.Salt = proofFixture(5)
+	if b.validate("recover", current) != nil || b.validate("change", current) == nil {
+		t.Fatal("恢复必须同时更新两个封装")
+	}
+	b.LoginProof = ""
+	next.Master = current.Master
+	if b.validate("change", current) != nil || b.validate("recover", current) == nil {
+		t.Fatal("换发恢复码应保留主密码")
+	}
+	b.LoginProof = proofFixture(1)
+	b.RecoveryProof = ""
+	next.Recovery = current.Recovery
+	next.Master.Salt = proofFixture(6)
+	if b.validate("change", current) != nil {
+		t.Fatal("修改主密码应保留恢复码")
+	}
+}

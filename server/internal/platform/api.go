@@ -38,10 +38,11 @@ type API struct {
 }
 
 type user struct {
-	ID      string `json:"id"`
-	Email   string `json:"email"`
-	Admin   bool   `json:"admin"`
-	Session string `json:"session"`
+	NeedsUpgrade bool   `json:"needsUpgrade,omitempty"`
+	ID           string `json:"id"`
+	Email        string `json:"email"`
+	Admin        bool   `json:"admin"`
+	Session      string `json:"session"`
 }
 type failure struct {
 	code    int
@@ -90,7 +91,10 @@ func New(ctx context.Context, db *pgxpool.Pool, secure bool, bootstrap string, b
 	r.Post("/login", a.route(false, a.login))
 	r.Get("/me", a.route(true, func(w http.ResponseWriter, r *http.Request, u user) error { return send(w, u) }))
 	r.Post("/logout", a.route(true, a.logout))
-	r.Post("/password", a.route(true, a.password))
+	r.Post("/access/preview", a.route(false, a.previewAccess))
+	r.Post("/access/upgrade", a.route(false, a.replaceAccess))
+	r.Post("/access/recover", a.route(false, a.replaceAccess))
+	r.Post("/access/change", a.route(true, a.replaceAccess))
 	r.Get("/devices", a.route(true, a.devices))
 	r.Delete("/devices/{id}", a.route(true, a.revoke))
 	r.Get("/vault", a.route(true, a.pull))
@@ -138,7 +142,7 @@ func (a *API) route(auth bool, h handler) http.HandlerFunc {
 			if c == nil {
 				err = expired
 			} else {
-				err = a.db.QueryRow(r.Context(), `SELECT u.id,u.email,u.admin,s.id FROM v2_users u JOIN v2_sessions s ON u.id=s.owner_id WHERE s.digest=$1 AND s.expires>now() AND NOT u.disabled`, digest(c.Value)).Scan(&u.ID, &u.Email, &u.Admin, &u.Session)
+				err = a.db.QueryRow(r.Context(), `SELECT u.id,u.email,u.admin,s.id,u.recovery_hash IS NULL FROM v2_users u JOIN v2_sessions s ON u.id=s.owner_id WHERE s.digest=$1 AND s.expires>now() AND NOT u.disabled`, digest(c.Value)).Scan(&u.ID, &u.Email, &u.Admin, &u.Session, &u.NeedsUpgrade)
 				if errors.Is(err, pgx.ErrNoRows) || (err == nil && r.URL.Path != "/api/me" && r.Header.Get("X-Account") != u.ID) {
 					err = expired
 				}
@@ -160,12 +164,12 @@ func (a *API) route(auth bool, h handler) http.HandlerFunc {
 }
 
 func (a *API) policy(w http.ResponseWriter, r *http.Request, _ user) error {
-	var mode string
+	var mode, scope string
 	var setup bool
-	if err := a.db.QueryRow(r.Context(), "SELECT mode,NOT EXISTS(SELECT 1 FROM v2_users) FROM v2_policy").Scan(&mode, &setup); err != nil {
+	if err := a.db.QueryRow(r.Context(), "SELECT mode,auth_scope::text,NOT EXISTS(SELECT 1 FROM v2_users) FROM v2_policy").Scan(&mode, &scope, &setup); err != nil {
 		return err
 	}
-	return send(w, map[string]interface{}{"mode": mode, "setup": setup})
+	return send(w, map[string]interface{}{"mode": mode, "setup": setup, "scope": scope})
 }
 
 func (a *API) acquire() bool {
@@ -185,19 +189,19 @@ var busy = failure{429, "尝试过于频繁，请稍后重试"}
 func hash(password string, salt []byte) []byte {
 	return argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
 }
-func validPassword(p string) bool { return len([]rune(p)) >= 10 && len(p) <= 512 }
-func emailOf(e string) string     { return strings.ToLower(strings.TrimSpace(e)) }
+func emailOf(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
 
 func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 	var b struct {
-		Email, Password, Invite string
-		Header                  header
+		Email, Invite string
+		credentials
+		Header header
 	}
-	if read(r, &b) != nil || !b.Header.valid() || !validPassword(b.Password) {
+	if read(r, &b) != nil || !b.Header.valid() || !b.valid() {
 		return invalid
 	}
 	email := emailOf(b.Email)
-	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 254 {
+	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 254 || strings.Count(email, "@") != 1 {
 		return invalid
 	}
 	if !a.acquire() {
@@ -206,7 +210,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 	defer func() { <-a.slots }()
 	salt := make([]byte, 32)
 	rand.Read(salt)
-	key := hash(b.Password, salt)
+	key := hash(b.LoginProof, salt)
+	recovery := hash(b.RecoveryProof, salt)
 	ctx := r.Context()
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
@@ -237,7 +242,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 		}
 	}
 	u := user{ID: randomID(), Email: email, Admin: first}
-	tag, err := tx.Exec(ctx, `INSERT INTO v2_users(id,email,salt,password_hash,admin,header) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, u.ID, email, salt, key, first, b.Header)
+	tag, err := tx.Exec(ctx, `INSERT INTO v2_users(id,email,salt,password_hash,admin,header,recovery_hash) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, u.ID, email, salt, key, first, b.Header, recovery)
 	if err != nil {
 		return err
 	}
@@ -249,6 +254,9 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 
 func (a *API) startSession(w http.ResponseWriter, r *http.Request, tx pgx.Tx, u user) error {
 	ctx := r.Context()
+	if _, err := tx.Exec(ctx, "UPDATE v2_users SET last_login_at=now() WHERE id=$1", u.ID); err != nil {
+		return err
+	}
 	token := randomID()
 	u.Session = randomID()
 	if _, err := tx.Exec(ctx, "DELETE FROM v2_sessions WHERE expires<=now()"); err != nil {
@@ -262,45 +270,4 @@ func (a *API) startSession(w http.ResponseWriter, r *http.Request, tx pgx.Tx, u 
 	}
 	a.cookie(w, token, 30*86400)
 	return send(w, u)
-}
-
-func (a *API) login(w http.ResponseWriter, r *http.Request, _ user) error {
-	var b struct{ Email, Password string }
-	if read(r, &b) != nil || len(b.Password) > 512 || len(b.Email) > 254 {
-		return invalid
-	}
-	if !a.acquire() {
-		return busy
-	}
-	defer func() { <-a.slots }()
-	ctx := r.Context()
-	var u user
-	salt := make([]byte, 32)
-	expected := make([]byte, 32)
-	err := a.db.QueryRow(ctx, `SELECT id,email,admin,salt,password_hash FROM v2_users WHERE email=$1`, emailOf(b.Email)).Scan(&u.ID, &u.Email, &u.Admin, &salt, &expected)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	badLogin := failure{403, "邮箱或登录密码错误，请核对后重试"}
-	if subtle.ConstantTimeCompare(hash(b.Password, salt), expected) != 1 || err != nil {
-		return badLogin
-	}
-	tx, err := a.db.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	// 验证密码后再告知停用状态。沿用行锁，防止管理员已撤销会话后又创建新会话。
-	var disabled bool
-	err = tx.QueryRow(ctx, "SELECT disabled FROM v2_users WHERE id=$1 AND password_hash=$2 FOR SHARE", u.ID, expected).Scan(&disabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return badLogin
-	}
-	if err != nil {
-		return err
-	}
-	if disabled {
-		return failure{403, "账号已停用，请联系管理员"}
-	}
-	return a.startSession(w, r, tx, u)
 }
