@@ -31,7 +31,7 @@ services:
     restart: unless-stopped
 
   vault2fa:
-    # 请确认镜像已包含多用户 PostgreSQL 版本。生产建议将 latest 换成已验证的版本号。
+    # 请确认镜像已包含多用户 PostgreSQL 版本。生产建议固定已验证的镜像摘要。
     image: ghcr.io/lizhenmiao/vault2fa:latest
     depends_on:
       db:

@@ -2,11 +2,11 @@
 
 自托管的多用户 TOTP 验证器。每个账号拥有独立保险库。Go 提供同源 API 和静态资源，PostgreSQL 存储账号、会话、注册策略和加密记录。Web 和 PWA 使用 React、TypeScript、Vite。
 
-> 本分支更换了存储和认证协议，与旧版服务端不能混用。请单独部署试用，保留旧服务、Gitea 里的 `vault.json` 及本机缓存，核对验证码后再切换。仓库中历史文件 `server/main.exe` 是旧版，运行新版请重新构建。
+> 已有多用户部署请先阅读[表名迁移步骤](#已有-postgresql-部署的一次性表名迁移)。单用户文件导入前请保留旧服务、Gitea 里的 `vault.json` 及本机缓存，核对验证码后再切换。仓库中历史文件 `server/main.exe` 是旧版，运行新版请重新构建。
 
 ## 线上部署
 
-1. 在服务器上新建独立目录，只需将 [docker-compose.example.yml](docker-compose.example.yml) 复制到该目录并命名为 `docker-compose.yml`。无需源码或 `.env`。请确认 `vault2fa.image` 指向已发布的多用户 PostgreSQL 版本，建议固定版本标签。仓库工作流在推送 `v*` 标签时才更新 `latest`，手动构建使用短提交哈希。
+1. 在服务器上新建独立目录，只需将 [docker-compose.example.yml](docker-compose.example.yml) 复制到该目录并命名为 `docker-compose.yml`。无需源码或 `.env`。请确认 `vault2fa.image` 指向已发布的多用户 PostgreSQL 版本，多用户版使用 `latest`，生产部署建议记录并固定验收过的镜像摘要。
 2. 分别运行两次 `openssl rand -hex 32`，把两个不同的结果填入 YAML 顶部 `x-postgres-password` 和 `x-bootstrap-code` 的单引号内。前者由数据库与后端共用，后者仅供首次注册。文件内含明文密码，请勿提交或分享。
 3. 在该目录启动服务。以下命令适用于 Linux 上的普通 Docker 引擎，预先创建日志和图标目录，供容器内的非特权用户写入。已有部署升级时也请先确认图标目录可写。
 
@@ -27,36 +27,73 @@ docker compose ps
 
 在「设置 → 用户与注册」勾选限制，输入完整域名，例如 `example.com`，选择「保存白名单」。支持批量粘贴、去重和移除，最多 100 个域名。关闭时保留名单。顶部状态显示已保存的策略。
 
-- 默认关闭。开启后对开放注册和邀请注册都生效，不影响已有账号登录、升级和恢复。域名不匹配不会消耗邀请码。
+- 默认关闭。开启后对开放注册和邀请注册都生效，不影响已有账号登录和恢复。域名不匹配不会消耗邀请码。
 - 完整匹配域名，允许 `example.com` 不会同时允许 `staff.example.com`。子域名需单独添加。国际化域名请使用 ASCII 编码形式。
 - 目前没有邮件验证。白名单只限制填写的域名，无法确认注册者拥有该邮箱。个人部署建议关闭注册或仅限邀请。
 - 管理员可以查看最后登录时间、撤销普通用户的全部会话、停用或启用账号。停用会撤销会话并暂停登录、恢复和同步。管理员不能停用自己、代改主密码或获取恢复码。
 
-### 已有 PostgreSQL 双密码账号升级
+### 已有 PostgreSQL 部署的一次性表名迁移
 
-1. **先备份再部署。** 联网同步后导出本机加密备份，保留原邮箱、独立登录密码、主密码和恢复码。暂停应用写入，记录当前镜像版本，备份完整 PostgreSQL 数据库与图标目录。在独立环境验证备份可恢复。不要覆盖原始备份。
-2. 一起更新前后端，停止所有旧版后端，避免混用。启动时会增加认证和策略字段，现有账号按用户逐个升级。数据库中的 `v2_policy.auth_scope` 参与认证派生，迁移站点时必须随数据库保留。关闭旧标签页，联网重新打开 PWA，确认能看到「双密码账号首次升级」。
-3. 在登录或锁定页选择「双密码账号首次升级」。原登录密码只填在对应栏目，服务器用它复核原身份。浏览器用主密码解开保险库，验证条目与恢复码后提交。保留恢复码时不改信封、条目密文、用户 ID、权限或同步版本。成功后其他设备需重新登录。
-4. 遗失恢复码但有主密码时勾选换发。遗失主密码但有恢复码时选「忘记原主密码？」。两者均需原独立登录密码。保存新恢复码并确认后，变更才会提交。旧备份仍需要导出时的凭据。
-5. 如有版本冲突，重新读取后再试。提交后断网时，保留新旧凭据，刷新页面并先用主密码登录。若尚未切换，再从升级入口重试。核对条目、文件夹、验证码，并用其他设备登录验证。只有一个管理员时，请在验证完成前保留全部备份和原凭据。
+仅适用于已完成单主密码切换的多用户部署。全新安装直接使用空数据库，不执行此脚本。单用户文件请通过网页导入。服务在已含表但缺少平台表或部署认证范围的 schema 中会拒绝启动，避免误建空库。
 
-**何时可以移除双密码升级功能**　每个部署单独判断。在升级后的数据库上只读执行 `SELECT count(*) FROM v2_users WHERE recovery_hash IS NULL;`，结果为 0 表示没有待升级账号，包括停用账号。用全新浏览器会话确认主密码登录、解密和同步正常，再备份升级后的完整数据库。满足这些条件后，私有部署可在后续版本移除首次升级入口和对应服务端流程。保留自助恢复、加密备份导入和部署标识。恢复升级前备份时需要匹配的应用及支持升级的过渡版本。若向其他部署发布，请为尚未升级的用户保留过渡版本和升级说明。
+1. 在全新浏览器中验证主密码登录，所有设备完成同步并导出个人加密备份。确认数据库和账号数量正确，包含停用账号在内的待切换数必须为 0。保留正在运行的应用镜像、配置文件、图标目录和对应权限。准备好候选镜像和 [独立 SQL 脚本](migrations/rename-platform-tables.sql)，先在独立环境演练。
+2. 进入原部署目录，保持 Compose 项目名、数据库、挂载路径及密码不变。以下 PowerShell 命令假设服务名为 `vault2fa` 和 `db`，数据库名与用户名均为 `vault2fa`，脚本已复制到当前目录。按实际配置调整。逐条执行，任何命令失败都应停下检查。多实例需暂停所有应用写入，数据库保持运行。
 
-**回滚**　升级后不能单独降级应用来恢复原登录密码。停止写入，另存当前数据库与图标目录，使用升级前备份在独立目录恢复匹配的数据库、图标和原版应用。隔离恢复环境并清除恢复库中已过期或不应恢复的会话，核对登录与解密结果后再切换。回滚到备份时间点会丢失之后的变更，请先保留这段时间的独立加密导出。
+```powershell
+docker compose ps
+docker compose exec -T db psql -X -U vault2fa -d vault2fa -c 'SELECT current_database(), current_schema(), count(*) AS total, count(*) FILTER (WHERE recovery_hash IS NULL) AS pending FROM v2_users'
+docker compose stop vault2fa
+$stamp = Get-Date -Format yyyyMMddHHmmss
+docker compose exec -T db pg_dump -U vault2fa -d vault2fa -Fc -f "/tmp/platform-$stamp.dump"
+docker compose cp "db:/tmp/platform-$stamp.dump" "./platform-$stamp.dump"
+docker compose exec -T db pg_restore --list "/tmp/platform-$stamp.dump" | Out-Null
+```
+
+3. 将备份另存到受限位置，并在独立空库中验证可恢复。列出备份目录只能初步检查文件，不能代替恢复演练。确认后清理容器内本次临时副本。核对脚本和应用使用同一个 schema，然后执行一次脚本。
+
+```powershell
+docker compose cp ./rename-platform-tables.sql db:/tmp/rename-platform-tables.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U vault2fa -d vault2fa -f /tmp/rename-platform-tables.sql
+```
+
+4. 确认出现 `COMMIT`。脚本在一个事务内原地重命名五张表及相应约束与索引，并将恢复认证哈希设为非空。账号、会话、图标、条目密文和同步版本不重写。保留 `registration_policy.auth_scope`，重新生成会影响登录和恢复。脚本遇到未完成切换的账号、重名、缺表或锁超时会中止。若断线或结果不确定，先查表名，避免盲目重跑或启动不匹配的应用。
+
+```powershell
+docker compose exec -T db psql -X -U vault2fa -d vault2fa -c 'SELECT count(*) AS users, (SELECT count(*) FROM vault_items) AS items FROM users'
+```
+
+5. 核对账号和条目数量。只修改 Compose 的 `services.vault2fa.image`，选择已加载的对应架构镜像。保留 HTTPS 和安全 Cookie。不要在改名后启动此前使用原表名的应用。
+
+```powershell
+docker compose config --quiet
+docker compose up -d --no-deps --pull never vault2fa
+docker compose ps
+```
+
+6. 等待应用健康，关闭旧标签页并联网重开 PWA。用全新浏览器登录，核对验证码、文件夹、同步和管理设置。若出现首次注册页面，立即停用应用并检查连接与挂载，切勿注册。验收后另存一份改名后的完整备份。
+
+**回滚**　若脚本执行失败，先确认事务已回滚且原表完整，再启动原镜像。若已经提交，暂停写入，另存当前数据库和新增的加密导出，在独立空库恢复迁移前备份，配合原镜像、配置和图标目录验证登录解密后切回。恢复会回到备份时间点，保留现场数据，不覆盖原库。
 
 ### 构建和发布镜像
 
-镜像地址为 `ghcr.io/lizhenmiao/vault2fa`。Git 保存源码和构建配置，GitHub Container Registry（GHCR）保存镜像。无需在 Git 仓库提交镜像压缩包。仓库的 [Docker Build 工作流](.github/workflows/docker.yml) 会构建 `linux/amd64` 和 `linux/arm64`，通过 GitHub Actions 的 `GITHUB_TOKEN` 发布。
+[Docker Build 工作流](.github/workflows/docker.yml) 分开构建 Linux AMD64 和 ARM64 镜像，两个版本各使用一个 GHCR 标签。更新工作流不会清理已存在的历史标签。
 
-| 场景 | 操作 | 镜像标签 |
+| 镜像 | 适用范围 | 发布方式 |
 | --- | --- | --- |
-| 本地开发 | 在项目根目录执行 `docker build -t ghcr.io/lizhenmiao/vault2fa:dev .` | `dev`，仅保存在本机 |
-| 测试线上版本 | 先将目标代码推送到 GitHub，再在 Actions → Docker Build → Run workflow 选择对应分支 | 该提交的短哈希，保留原有 `latest` |
-| 正式发布 | 在目标提交上创建并推送版本标签，例如 `v0.0.5` | `0.0.5`、`v0.0.5` 和 `latest` |
+| `ghcr.io/lizhenmiao/vault2fa:latest` | 多用户版，使用 PostgreSQL | 推送正式 Git 标签（如 `v1.0.0`）时从该提交构建 |
+| `ghcr.io/lizhenmiao/vault2fa:single` | 单用户版，使用本地文件、Git 或 WebDAV | 在 `master` 分支手动运行 Docker Build 并勾选 `publish_single` |
 
-手动构建只会使用 GitHub 上选中的代码。本地未提交的改动不会包含在镜像里。当前工作流推送任何 `v*` 标签都会更新 `latest`，也会触发二进制文件发布。测试时请使用分支手动构建。
+单用户版固定使用 `v0.0.1` 对应提交 `752988b`，独立检出后应用[日志修复补丁](.github/single-logging.patch)，再运行 Go 测试和静态检查。首次发布前可不勾选 `publish_single`，只验证构建。原始 `0.0.1` 镜像可能在日志中记录凭据片段，请勿直接改标签分发。单用户版不使用本页的 PostgreSQL Compose 配置。
 
-工作流成功后，在服务器的 `docker-compose.yml` 中把 `vault2fa.image` 的标签改为实际发布的短哈希或版本号，然后执行 `docker compose pull vault2fa` 和 `docker compose up -d vault2fa`。旧版 `0.0.1` 不支持本页的 PostgreSQL 配置。
+多用户版只更新 `latest`，不再生成短哈希或版本号镜像标签。Git 标签和二进制发布由各自的流程管理。发布前应通过 CI 并验证安装与迁移。已部署候选版且完成表名迁移的实例无需再次执行 SQL。确认已发布目标版本后，保留原数据库配置和挂载，更新应用镜像引用并执行下列命令。
+
+```powershell
+docker compose pull vault2fa
+docker compose up -d --no-deps vault2fa
+docker compose ps
+```
+
+本地调试可在项目根目录执行 `docker build -t ghcr.io/lizhenmiao/vault2fa:dev .`，无需上传离线镜像包。
 
 ### 数据和日志
 
@@ -104,7 +141,7 @@ docker compose ps vault2fa
 - 联网时登录、写入和同步。首页侧栏的「立即同步」拉取服务器上的新版本，显示当前会话中上次成功同步时间。出现错误时可点「重试同步」。已缓存的设备离线可用主密码解锁取码。修改遇到版本冲突时先同步再重试。切换用户前请联网退出。
 - 登录只需邮箱和主密码。浏览器按部署标识、邮箱和用途经 Argon2id 与 HKDF 派生独立的登录或恢复认证值，服务端加盐后用 Argon2id 存储。认证值具有授权能力，必须使用 HTTPS，禁止代理、监控或日志记录请求体。保险库仍以原格式 3 的独立随机盐和 Argon2id 封装数据密钥，使用 AES-256-GCM 加密各条目。锁定后仅需在本机解锁。
 - 「设置 → 安全设置」可验证当前主密码后修改主密码或单独更换恢复码。另一项继续有效，其他设备退出。忘记主密码时在登录或锁定页选择「忘记主密码？」，输入邮箱、恢复码和新主密码，在确认前另存新的恢复码。重置成功后原恢复码与之前的会话失效。
-- 恢复码可以独立恢复已升级的账号，请离线妥善保管。主密码和恢复码均遗失且没有可用的已解锁设备时，管理员无法恢复原数据。
+- 恢复码可以独立恢复账号，请离线妥善保管。主密码和恢复码均遗失且没有可用的已解锁设备时，管理员无法恢复原数据。
 - 服务器可见邮箱、会话设备信息和密文元数据。撤销会话可以阻止后续同步，无法远程擦除已下载副本。请单独保管备份、恢复码和关键服务的备用登录方式。
 
 ### 服务图标
