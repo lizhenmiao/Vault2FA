@@ -106,6 +106,8 @@ jobs:
     name: Create Release
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/')
 
     steps:
@@ -124,6 +126,12 @@ jobs:
         uses: softprops/action-gh-release@v1
         with:
           files: dist/*/**
+          body: |
+            Vault2FA 多用户版使用 PostgreSQL，登录和解锁使用同一个主密码。
+
+            **已有部署请先备份并核对数据库结构，再切换镜像。** 仍使用双密码的账号需先在过渡版本完成切换。仍使用带前缀表名的多用户部署需停写后执行一次独立 SQL 脚本。全新安装或已完成改名的实例请跳过脚本。
+
+            [部署、迁移与回滚说明](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md#已有-postgresql-部署的一次性表名迁移)
           draft: false
           prerelease: false
           generate_release_notes: true
