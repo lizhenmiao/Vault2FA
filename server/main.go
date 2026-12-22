@@ -52,7 +52,7 @@ func main() {
 	}
 	defer brandAssets.Close()
 	api, err := platform.New(ctx, db, os.Getenv("COOKIE_SECURE") != "false", os.Getenv("BOOTSTRAP_CODE"), brandAssets)
-	if errors.Is(err, platform.ErrBrandImageMigration) {
+	if errors.Is(err, platform.ErrBrandImageMigration) || errors.Is(err, platform.ErrSchemaMismatch) {
 		log.Fatal(err)
 	}
 	if err != nil {

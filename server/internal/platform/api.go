@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lizhenmiao/vault2fa/internal/brandicon"
 	"golang.org/x/crypto/argon2"
@@ -38,11 +39,10 @@ type API struct {
 }
 
 type user struct {
-	NeedsUpgrade bool   `json:"needsUpgrade,omitempty"`
-	ID           string `json:"id"`
-	Email        string `json:"email"`
-	Admin        bool   `json:"admin"`
-	Session      string `json:"session"`
+	ID      string `json:"id"`
+	Email   string `json:"email"`
+	Admin   bool   `json:"admin"`
+	Session string `json:"session"`
 }
 type failure struct {
 	code    int
@@ -73,9 +73,16 @@ func randomID() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// ErrSchemaMismatch 提示部署者先核对连接与迁移状态，不输出数据库内部错误。
+var ErrSchemaMismatch = errors.New("数据库结构或认证范围不完整，请核对连接、表名迁移及备份")
+
 // New 初始化数据库并注册 API。管理员必须持有部署者设置的一次性初始口令。
 func New(ctx context.Context, db *pgxpool.Pool, secure bool, bootstrap string, brandAssets *brandicon.AssetStore) (http.Handler, error) {
 	if _, err := db.Exec(ctx, schema); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "P2001" {
+			return nil, ErrSchemaMismatch
+		}
 		return nil, err
 	}
 	if err := seedBrandIcons(ctx, db); err != nil {
@@ -92,7 +99,6 @@ func New(ctx context.Context, db *pgxpool.Pool, secure bool, bootstrap string, b
 	r.Get("/me", a.route(true, func(w http.ResponseWriter, r *http.Request, u user) error { return send(w, u) }))
 	r.Post("/logout", a.route(true, a.logout))
 	r.Post("/access/preview", a.route(false, a.previewAccess))
-	r.Post("/access/upgrade", a.route(false, a.replaceAccess))
 	r.Post("/access/recover", a.route(false, a.replaceAccess))
 	r.Post("/access/change", a.route(true, a.replaceAccess))
 	r.Get("/admin/domains", a.route(true, a.domains))
@@ -145,7 +151,7 @@ func (a *API) route(auth bool, h handler) http.HandlerFunc {
 			if c == nil {
 				err = expired
 			} else {
-				err = a.db.QueryRow(r.Context(), `SELECT u.id,u.email,u.admin,s.id,u.recovery_hash IS NULL FROM v2_users u JOIN v2_sessions s ON u.id=s.owner_id WHERE s.digest=$1 AND s.expires>now() AND NOT u.disabled`, digest(c.Value)).Scan(&u.ID, &u.Email, &u.Admin, &u.Session, &u.NeedsUpgrade)
+				err = a.db.QueryRow(r.Context(), `SELECT u.id,u.email,u.admin,s.id FROM users u JOIN sessions s ON u.id=s.owner_id WHERE s.digest=$1 AND s.expires>now() AND NOT u.disabled`, digest(c.Value)).Scan(&u.ID, &u.Email, &u.Admin, &u.Session)
 				if errors.Is(err, pgx.ErrNoRows) || (err == nil && r.URL.Path != "/api/me" && r.Header.Get("X-Account") != u.ID) {
 					err = expired
 				}
@@ -169,7 +175,7 @@ func (a *API) route(auth bool, h handler) http.HandlerFunc {
 func (a *API) policy(w http.ResponseWriter, r *http.Request, _ user) error {
 	var mode, scope string
 	var setup bool
-	if err := a.db.QueryRow(r.Context(), "SELECT mode,auth_scope::text,NOT EXISTS(SELECT 1 FROM v2_users) FROM v2_policy").Scan(&mode, &scope, &setup); err != nil {
+	if err := a.db.QueryRow(r.Context(), "SELECT mode,auth_scope::text,NOT EXISTS(SELECT 1 FROM users) FROM registration_policy").Scan(&mode, &scope, &setup); err != nil {
 		return err
 	}
 	return send(w, map[string]interface{}{"mode": mode, "setup": setup, "scope": scope})
@@ -189,8 +195,8 @@ func (a *API) acquire() bool {
 
 var busy = failure{429, "尝试过于频繁，请稍后重试"}
 
-func hash(password string, salt []byte) []byte {
-	return argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
+func hashProof(proof string, salt []byte) []byte {
+	return argon2.IDKey([]byte(proof), salt, 3, 64*1024, 1, 32)
 }
 func emailOf(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
 
@@ -213,8 +219,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 	defer func() { <-a.slots }()
 	salt := make([]byte, 32)
 	rand.Read(salt)
-	key := hash(b.LoginProof, salt)
-	recovery := hash(b.RecoveryProof, salt)
+	key := hashProof(b.LoginProof, salt)
+	recovery := hashProof(b.RecoveryProof, salt)
 	ctx := r.Context()
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
@@ -223,11 +229,11 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 	defer tx.Rollback(ctx)
 	var mode string
 	var rule domainRule
-	if err = tx.QueryRow(ctx, "SELECT mode,restrict_domains,domains FROM v2_policy FOR UPDATE").Scan(&mode, &rule.Enabled, &rule.Domains); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT mode,restrict_domains,domains FROM registration_policy FOR UPDATE").Scan(&mode, &rule.Enabled, &rule.Domains); err != nil {
 		return err
 	}
 	var first bool
-	if err = tx.QueryRow(ctx, "SELECT NOT EXISTS(SELECT 1 FROM v2_users)").Scan(&first); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT NOT EXISTS(SELECT 1 FROM users)").Scan(&first); err != nil {
 		return err
 	}
 	if first {
@@ -239,7 +245,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 	} else if !rule.allows(email) {
 		return failure{403, "该邮箱域名不在注册白名单内，请联系管理员"}
 	} else if mode == "invite" {
-		tag, err := tx.Exec(ctx, "DELETE FROM v2_invites WHERE digest=$1 AND expires>now()", digest(b.Invite))
+		tag, err := tx.Exec(ctx, "DELETE FROM invitations WHERE digest=$1 AND expires>now()", digest(b.Invite))
 		if err != nil {
 			return err
 		}
@@ -248,7 +254,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 		}
 	}
 	u := user{ID: randomID(), Email: email, Admin: first}
-	tag, err := tx.Exec(ctx, `INSERT INTO v2_users(id,email,salt,password_hash,admin,header,recovery_hash) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, u.ID, email, salt, key, first, b.Header, recovery)
+	tag, err := tx.Exec(ctx, `INSERT INTO users(id,email,salt,password_hash,admin,header,recovery_hash) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, u.ID, email, salt, key, first, b.Header, recovery)
 	if err != nil {
 		return err
 	}
@@ -260,15 +266,15 @@ func (a *API) register(w http.ResponseWriter, r *http.Request, _ user) error {
 
 func (a *API) startSession(w http.ResponseWriter, r *http.Request, tx pgx.Tx, u user) error {
 	ctx := r.Context()
-	if _, err := tx.Exec(ctx, "UPDATE v2_users SET last_login_at=now() WHERE id=$1", u.ID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE users SET last_login_at=now() WHERE id=$1", u.ID); err != nil {
 		return err
 	}
 	token := randomID()
 	u.Session = randomID()
-	if _, err := tx.Exec(ctx, "DELETE FROM v2_sessions WHERE expires<=now()"); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE expires<=now()"); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO v2_sessions(id,digest,owner_id,device,expires) VALUES($1,$2,$3,left($4,220),now()+interval '30 days')`, u.Session, digest(token), u.ID, r.UserAgent()); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions(id,digest,owner_id,device,expires) VALUES($1,$2,$3,left($4,220),now()+interval '30 days')`, u.Session, digest(token), u.ID, r.UserAgent()); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -8,7 +8,7 @@ import (
 )
 
 func (a *API) logout(w http.ResponseWriter, r *http.Request, u user) error {
-	if _, err := a.db.Exec(r.Context(), "DELETE FROM v2_sessions WHERE owner_id=$1 AND id=$2", u.ID, u.Session); err != nil {
+	if _, err := a.db.Exec(r.Context(), "DELETE FROM sessions WHERE owner_id=$1 AND id=$2", u.ID, u.Session); err != nil {
 		return err
 	}
 	a.cookie(w, "", -1)
@@ -22,7 +22,7 @@ func (a *API) devices(w http.ResponseWriter, r *http.Request, u user) error {
 		Expires time.Time `json:"expires"`
 		Current bool      `json:"current"`
 	}
-	rows, err := a.db.Query(r.Context(), "SELECT id,device,expires,id=$2 FROM v2_sessions WHERE owner_id=$1 AND expires>now() ORDER BY expires DESC", u.ID, u.Session)
+	rows, err := a.db.Query(r.Context(), "SELECT id,device,expires,id=$2 FROM sessions WHERE owner_id=$1 AND expires>now() ORDER BY expires DESC", u.ID, u.Session)
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func (a *API) devices(w http.ResponseWriter, r *http.Request, u user) error {
 }
 
 func (a *API) revoke(w http.ResponseWriter, r *http.Request, u user) error {
-	if _, err := a.db.Exec(r.Context(), "DELETE FROM v2_sessions WHERE owner_id=$1 AND (id=$2 OR $2='all')", u.ID, chi.URLParam(r, "id")); err != nil {
+	if _, err := a.db.Exec(r.Context(), "DELETE FROM sessions WHERE owner_id=$1 AND (id=$2 OR $2='all')", u.ID, chi.URLParam(r, "id")); err != nil {
 		return err
 	}
 	return send(w, true)
@@ -63,7 +63,7 @@ func (a *API) admin(w http.ResponseWriter, r *http.Request, u user) error {
 			Disabled    bool       `json:"disabled"`
 			Admin       bool       `json:"admin"`
 		}
-		rows, err := a.db.Query(ctx, "SELECT id,email,disabled,admin,last_login_at FROM v2_users ORDER BY email")
+		rows, err := a.db.Query(ctx, "SELECT id,email,disabled,admin,last_login_at FROM users ORDER BY email")
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (a *API) admin(w http.ResponseWriter, r *http.Request, u user) error {
 		return send(w, out)
 	case http.MethodPost:
 		code := randomID()
-		if _, err := a.db.Exec(ctx, `INSERT INTO v2_invites VALUES ($1,now()+interval '7 days')`, digest(code)); err != nil {
+		if _, err := a.db.Exec(ctx, `INSERT INTO invitations VALUES ($1,now()+interval '7 days')`, digest(code)); err != nil {
 			return err
 		}
 		return send(w, code)
@@ -93,7 +93,7 @@ func (a *API) admin(w http.ResponseWriter, r *http.Request, u user) error {
 		if read(r, &b) != nil || (b.Mode != "open" && b.Mode != "invite" && b.Mode != "closed") {
 			return invalid
 		}
-		if _, err := a.db.Exec(ctx, "UPDATE v2_policy SET mode=$1", b.Mode); err != nil {
+		if _, err := a.db.Exec(ctx, "UPDATE registration_policy SET mode=$1", b.Mode); err != nil {
 			return err
 		}
 	} else {
@@ -106,7 +106,7 @@ func (a *API) admin(w http.ResponseWriter, r *http.Request, u user) error {
 			return err
 		}
 		defer tx.Rollback(ctx)
-		tag, err := tx.Exec(ctx, "UPDATE v2_users SET disabled=$1 WHERE id=$2 AND NOT admin", *b.Disabled, id)
+		tag, err := tx.Exec(ctx, "UPDATE users SET disabled=$1 WHERE id=$2 AND NOT admin", *b.Disabled, id)
 		if err != nil {
 			return err
 		}
@@ -114,7 +114,7 @@ func (a *API) admin(w http.ResponseWriter, r *http.Request, u user) error {
 			return denied
 		}
 		if *b.Disabled {
-			if _, err = tx.Exec(ctx, "DELETE FROM v2_sessions WHERE owner_id=$1", id); err != nil {
+			if _, err = tx.Exec(ctx, "DELETE FROM sessions WHERE owner_id=$1", id); err != nil {
 				return err
 			}
 		}

@@ -44,14 +44,14 @@ func TestDomainRule(t *testing.T) {
 
 func TestAccessUpdate(t *testing.T) {
 	b := accessUpdate{}
-	raw, _ := json.Marshal(map[string]any{"email": "test@example.com", "proof": "synthetic-password", "loginProof": proofFixture(1), "recoveryProof": proofFixture(2), "revision": 2})
+	raw, _ := json.Marshal(map[string]any{"email": "test@example.com", "proof": proofFixture(7), "loginProof": proofFixture(1), "recoveryProof": proofFixture(2), "revision": 2})
 	if err := json.Unmarshal(raw, &b); err != nil || b.Email == "" || b.Proof == "" {
 		t.Fatal("请求字段解析失败")
 	}
 	wrapped := wrap{box: box{Nonce: base64.StdEncoding.EncodeToString(make([]byte, 12)), CT: base64.StdEncoding.EncodeToString(make([]byte, 48))}, Salt: proofFixture(3)}
 	current := header{Format: 3, Master: wrapped, Recovery: wrapped}
-	if b.validate("upgrade", current) != nil || b.validate("recover", current) == nil || b.validate("change", current) == nil {
-		t.Fatal("仅原样升级可以省略信封")
+	if b.validate("recover", current) == nil || b.validate("change", current) == nil {
+		t.Fatal("修改和恢复必须提供信封")
 	}
 	next := current
 	next.Master.Salt = proofFixture(4)

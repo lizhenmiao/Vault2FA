@@ -52,7 +52,7 @@ func (a *API) domains(w http.ResponseWriter, r *http.Request, u user) error {
 	var rule domainRule
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
-		if err := a.db.QueryRow(ctx, "SELECT restrict_domains,domains FROM v2_policy").Scan(&rule.Enabled, &rule.Domains); err != nil {
+		if err := a.db.QueryRow(ctx, "SELECT restrict_domains,domains FROM registration_policy").Scan(&rule.Enabled, &rule.Domains); err != nil {
 			return err
 		}
 	} else {
@@ -62,7 +62,7 @@ func (a *API) domains(w http.ResponseWriter, r *http.Request, u user) error {
 		if err := rule.normalize(); err != nil {
 			return err
 		}
-		if _, err := a.db.Exec(ctx, "UPDATE v2_policy SET restrict_domains=$1,domains=$2", rule.Enabled, rule.Domains); err != nil {
+		if _, err := a.db.Exec(ctx, "UPDATE registration_policy SET restrict_domains=$1,domains=$2", rule.Enabled, rule.Domains); err != nil {
 			return err
 		}
 	}
@@ -81,14 +81,14 @@ func (a *API) revokeUserSessions(w http.ResponseWriter, r *http.Request, u user)
 	}
 	defer tx.Rollback(ctx)
 	id := chi.URLParam(r, "id")
-	tag, err := tx.Exec(ctx, "SELECT id FROM v2_users WHERE id=$1 AND NOT admin FOR UPDATE", id)
+	tag, err := tx.Exec(ctx, "SELECT id FROM users WHERE id=$1 AND NOT admin FOR UPDATE", id)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
 		return denied
 	}
-	if _, err = tx.Exec(ctx, "DELETE FROM v2_sessions WHERE owner_id=$1", id); err != nil {
+	if _, err = tx.Exec(ctx, "DELETE FROM sessions WHERE owner_id=$1", id); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {

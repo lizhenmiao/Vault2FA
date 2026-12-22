@@ -51,10 +51,32 @@ func TestIsolation(t *testing.T) {
 	}
 	defer store.Close()
 
-	// 模拟已有数据库中的图片，确认校验失败时保留原列和原始字节。
+	// 非空且结构不匹配时不能创建空账号表。
+	if _, err = db.Exec(ctx, "CREATE TABLE unrelated (id int)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = New(ctx, db, false, setup, store); !errors.Is(err, ErrSchemaMismatch) {
+		t.Fatal("应拒绝在未知数据库结构中创建平台表")
+	}
+	if _, err = db.Exec(ctx, "DROP TABLE unrelated"); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err = db.Exec(ctx, schema); err != nil {
 		t.Fatal(err)
 	}
+	// 已有数据的部署缺少认证范围时禁止生成新的派生上下文。
+	if _, err = db.Exec(ctx, "DELETE FROM registration_policy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = New(ctx, db, false, setup, store); !errors.Is(err, ErrSchemaMismatch) {
+		t.Fatal("缺少认证范围应拒绝启动")
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO registration_policy DEFAULT VALUES"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 模拟已有数据库中的图片，确认校验失败时保留原列和原始字节。
 	var migrationImage bytes.Buffer
 	sourceImage := image.NewNRGBA(image.Rect(0, 0, 2, 2))
 	sourceImage.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 255})
@@ -272,7 +294,7 @@ func TestIsolation(t *testing.T) {
 	call(&client{user: b.user, cookie: a.cookie}, "PUT", "vault", d, 401, nil)
 	call(a, "PUT", "admin/users/"+b.ID, map[string]bool{"disabled": true}, 200, nil)
 	call(b, "GET", "vault?after=0", nil, 401, nil)
-	call(&client{}, "POST", "access/preview", map[string]string{"email": b.Email, "proof": proofFixture(2), "action": "recover"}, 403, nil)
+	call(&client{}, "POST", "access/preview", map[string]string{"email": b.Email, "proof": proofFixture(2)}, 403, nil)
 	for _, tc := range []struct{ email, proof, want string }{
 		{"b@example.com", proofFixture(3), badAccess.message},
 		{"unknown@example.com", proofFixture(1), badAccess.message},
@@ -286,9 +308,9 @@ func TestIsolation(t *testing.T) {
 		}
 	}
 	call(a, "PUT", "admin/users/"+b.ID, map[string]bool{"disabled": false}, 200, nil)
-	newLogin := &client{}
-	call(newLogin, "POST", "login", map[string]string{"email": "b@example.com", "proof": proofFixture(1)}, 200, &newLogin.user)
-	if newLogin.ID != b.ID || newLogin.cookie == nil {
+	resumed := &client{}
+	call(resumed, "POST", "login", map[string]string{"email": "b@example.com", "proof": proofFixture(1)}, 200, &resumed.user)
+	if resumed.ID != b.ID || resumed.cookie == nil {
 		t.Fatal("重新启用后应能创建新会话")
 	}
 	call(b, "GET", "vault?after=0", nil, 401, nil)
@@ -298,47 +320,39 @@ func TestIsolation(t *testing.T) {
 		t.Fatal("管理员应能查看最近登录时间")
 	}
 	call(a, "DELETE", "admin/users/"+b.ID+"/sessions", nil, 200, nil)
-	call(newLogin, "GET", "me", nil, 401, nil)
+	call(resumed, "GET", "me", nil, 401, nil)
 	call(a, "DELETE", "admin/users/"+a.ID+"/sessions", nil, 403, nil)
 	call(a, "PUT", "vault", delta{Revision: 5, Header: full.Header}, 400, nil)
-	// 模拟原双密码记录，检查迁移、改密和恢复时的密文与版本。
-	salt := digest("test-salt")
-	if _, err = db.Exec(ctx, "UPDATE v2_users SET salt=$1,password_hash=$2,recovery_hash=NULL WHERE id=$3", salt, hash("test-account-password", salt), b.ID); err != nil {
-		t.Fatal(err)
-	}
 	c := &client{}
-	check := accessCheck{Email: b.Email, Proof: "test-account-password"}
-	var preview delta
-	call(c, "POST", "access/preview", map[string]string{"email": b.Email, "proof": check.Proof, "action": "upgrade"}, 200, &preview)
-	if c.cookie != nil || preview.Revision != 2 || len(preview.Items) != 2 {
-		t.Fatal("预检应只返回密文")
+	check := accessCheck{Email: b.Email, Proof: proofFixture(1)}
+	call(c, "POST", "login", check, 200, &c.user)
+	var snapshot delta
+	call(c, "GET", "vault?after=0", nil, 200, &snapshot)
+	if snapshot.Revision != 2 || snapshot.Items["one"] != item || snapshot.Header == nil {
+		t.Fatal("重新登录应保留条目和版本")
 	}
-	upgrade := accessUpdate{accessCheck: check, Revision: 1, credentials: credentials{proofFixture(3), proofFixture(4)}}
-	call(c, "POST", "access/upgrade", upgrade, 409, nil)
-	upgrade.Revision = 2
-	call(c, "POST", "access/upgrade", upgrade, 200, &c.user)
-	call(c, "POST", "access/upgrade", upgrade, 403, nil)
-	var migrated delta
-	call(c, "GET", "vault?after=0", nil, 200, &migrated)
-	if migrated.Revision != preview.Revision || *migrated.Header != *preview.Header || migrated.Items["one"] != item || c.ID != b.ID {
-		t.Fatal("迁移必须保留信封、版本、条目和用户标识")
-	}
-	updated := *migrated.Header
+	updated := *snapshot.Header
 	updated.Master.Salt = proofFixture(5)
-	change := accessUpdate{accessCheck: accessCheck{b.Email, proofFixture(3)}, Revision: 2, Header: &updated, credentials: credentials{LoginProof: proofFixture(6)}}
+	change := accessUpdate{accessCheck: check, Revision: 1, Header: &updated, credentials: credentials{LoginProof: proofFixture(6)}}
+	call(c, "POST", "access/change", change, 409, nil)
+	change.Revision = 2
 	call(c, "POST", "access/change", change, 200, nil)
 	call(&client{}, "POST", "login", change.accessCheck, 403, nil)
 	recovered := &client{}
-	recoveryCheck := map[string]string{"email": b.Email, "proof": proofFixture(4), "action": "recover"}
-	call(recovered, "POST", "access/preview", recoveryCheck, 200, nil)
+	recoveryCheck := accessCheck{b.Email, proofFixture(2)}
+	var preview delta
+	call(recovered, "POST", "access/preview", recoveryCheck, 200, &preview)
+	if recovered.cookie != nil || preview.Revision != 3 || preview.Header == nil || *preview.Header != updated || len(preview.Items) != 0 {
+		t.Fatal("恢复预检只能返回当前信封和版本")
+	}
 	updated.Master.Salt = proofFixture(7)
 	updated.Recovery.Salt = proofFixture(8)
-	reset := accessUpdate{accessCheck: accessCheck{b.Email, proofFixture(4)}, Revision: 3, Header: &updated, credentials: credentials{proofFixture(9), proofFixture(10)}}
+	reset := accessUpdate{accessCheck: recoveryCheck, Revision: 3, Header: &updated, credentials: credentials{proofFixture(9), proofFixture(10)}}
 	call(recovered, "POST", "access/recover", reset, 200, &recovered.user)
 	call(c, "GET", "me", nil, 401, nil)
 	call(&client{}, "POST", "access/preview", recoveryCheck, 403, nil)
-	call(recovered, "GET", "vault?after=0", nil, 200, &migrated)
-	if migrated.Revision != 4 || *migrated.Header != updated || migrated.Items["one"] != item {
+	call(recovered, "GET", "vault?after=0", nil, 200, &snapshot)
+	if snapshot.Revision != 4 || *snapshot.Header != updated || snapshot.Items["one"] != item {
 		t.Fatal("重置后应保留密文并更新两份封装")
 	}
 	call(a, "POST", "logout", nil, 200, nil)

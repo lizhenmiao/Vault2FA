@@ -191,7 +191,7 @@ func (a *API) brandAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	var storedVersion string
 	err = a.db.QueryRow(r.Context(), `SELECT version FROM brand_icons WHERE id=$1 AND version=$2 AND enabled
-		AND EXISTS (SELECT 1 FROM v2_sessions s JOIN v2_users u ON u.id=s.owner_id
+		AND EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id=s.owner_id
 		WHERE s.digest=$3 AND s.expires>now() AND NOT u.disabled)`,
 		chi.URLParam(r, "id"), version, digest(sessionCookie.Value)).Scan(&storedVersion)
 	if err != nil {

@@ -55,11 +55,6 @@ func (a *API) pull(w http.ResponseWriter, r *http.Request, u user) error {
 	if err != nil || after < 0 {
 		return invalid
 	}
-	return a.readSnapshot(w, r, u, after, nil)
-}
-
-// 升级预检不签发会话，仅在原认证记录仍有效时返回一致的密文快照。
-func (a *API) readSnapshot(w http.ResponseWriter, r *http.Request, u user, after int64, expected []byte) error {
 	ctx := r.Context()
 	tx, err := a.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -68,7 +63,7 @@ func (a *API) readSnapshot(w http.ResponseWriter, r *http.Request, u user, after
 	defer tx.Rollback(ctx)
 	out := pullResult{delta: delta{Items: map[string]box{}, Header: &header{}}}
 	var purgedRevision int64
-	if err = tx.QueryRow(ctx, "SELECT revision,header,purged_revision FROM v2_users WHERE id=$1 AND NOT disabled AND ($2::bytea IS NULL OR password_hash=$2)", u.ID, expected).Scan(&out.Revision, out.Header, &purgedRevision); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT revision,header,purged_revision FROM users WHERE id=$1 AND NOT disabled", u.ID).Scan(&out.Revision, out.Header, &purgedRevision); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return expired
 		}
@@ -85,7 +80,7 @@ func (a *API) readSnapshot(w http.ResponseWriter, r *http.Request, u user, after
 		after = 0
 		out.Full = true
 	}
-	rows, err := tx.Query(ctx, "SELECT id,payload FROM v2_items WHERE owner_id=$1 AND revision>$2", u.ID, after)
+	rows, err := tx.Query(ctx, "SELECT id,payload FROM vault_items WHERE owner_id=$1 AND revision>$2", u.ID, after)
 	if err != nil {
 		return err
 	}
@@ -133,7 +128,7 @@ func (a *API) push(w http.ResponseWriter, r *http.Request, u user) error {
 	}
 	defer tx.Rollback(ctx)
 	var next int64
-	err = tx.QueryRow(ctx, `UPDATE v2_users SET revision=revision+1,
+	err = tx.QueryRow(ctx, `UPDATE users SET revision=revision+1,
  purged_revision=CASE WHEN $1 THEN revision+1 ELSE purged_revision END
  WHERE id=$2 AND revision=$3 AND NOT disabled RETURNING revision`, purging, u.ID, b.Revision).Scan(&next)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -146,7 +141,7 @@ func (a *API) push(w http.ResponseWriter, r *http.Request, u user) error {
 		return err
 	}
 	if purging {
-		deleted, err := tx.Exec(ctx, "DELETE FROM v2_items WHERE owner_id=$1 AND id=ANY($2::text[])", u.ID, b.Purge)
+		deleted, err := tx.Exec(ctx, "DELETE FROM vault_items WHERE owner_id=$1 AND id=ANY($2::text[])", u.ID, b.Purge)
 		if err != nil {
 			return err
 		}
@@ -156,7 +151,7 @@ func (a *API) push(w http.ResponseWriter, r *http.Request, u user) error {
 	}
 	batch := &pgx.Batch{}
 	for id, v := range b.Items {
-		batch.Queue(`INSERT INTO v2_items(owner_id,id,revision,payload) VALUES ($1,$2,$3,$4)
+		batch.Queue(`INSERT INTO vault_items(owner_id,id,revision,payload) VALUES ($1,$2,$3,$4)
  ON CONFLICT(owner_id,id) DO UPDATE SET revision=EXCLUDED.revision,payload=EXCLUDED.payload`, u.ID, id, next, v)
 	}
 	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
