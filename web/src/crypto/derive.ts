@@ -3,19 +3,8 @@ import { base64Encode } from './aes'
 import { DEFAULT_KDF_CONFIG } from './argon2'
 import type { KdfConfig } from './types'
 
-/**
- * 双密钥派生模块（对标 Bitwarden / Vaultwarden）
- *
- * 用户只输入「登录密码」，配合「用户名」（作为固定 salt），派生出：
- *   - 主密钥 MasterKey：唯一一次昂贵的 Argon2id 派生，抗 GPU 暴力破解
- *   - 加密密钥 EncryptionKey：HKDF(主密钥, "enc")，前端加解密用，永不离开浏览器
- *   - 登录哈希 LoginHash：HKDF(主密钥, "auth")，发后端鉴权用，无法反推主密钥/加密密钥
- *
- * 安全要点：
- *   - 后端只拿到「登录哈希」，由 HKDF 单向派生，无法反推出主密钥或加密密钥
- *     → 后端无法解密 vault，实现真正的端到端加密
- *   - 算法全公开，安全性只依赖登录密码强度（柯克霍夫原则）
- *   - 加密密钥与登录哈希用不同 info 标签从主密钥分流，互不泄露
+/** 格式 2 备份的双密钥派生与账号认证共用 Argon2id、HKDF。
+ * 格式 3 的登录和恢复由 access.ts 分别传入带用途的认证上下文，信封使用独立随机盐。
  */
 
 /** HKDF 派生加密密钥时使用的 info 标签 */
@@ -118,7 +107,11 @@ export async function deriveEncryptionKey(masterKey: Uint8Array): Promise<Uint8A
  */
 export async function deriveLoginHash(masterKey: Uint8Array): Promise<string> {
   const hash = await hkdfExpand(masterKey, INFO_LOGIN)
-  return base64Encode(hash)
+  try {
+    return base64Encode(hash)
+  } finally {
+    hash.fill(0)
+  }
 }
 
 /**

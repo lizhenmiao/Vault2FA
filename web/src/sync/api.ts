@@ -4,10 +4,12 @@ export interface User {
   email: string
   admin: boolean
   session: string
+  needsUpgrade?: boolean
 }
 export interface Policy {
   mode: 'open' | 'closed' | 'invite'
   setup: boolean
+  scope: string
 }
 
 export class ApiError extends Error {

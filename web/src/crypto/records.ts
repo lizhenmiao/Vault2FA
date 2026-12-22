@@ -38,7 +38,7 @@ async function open(key: Uint8Array, box: Box) {
 }
 
 /** 新格式固定 Argon2id 参数，主密码与恢复码使用独立随机盐。 */
-async function wrap(password: string, key: Uint8Array): Promise<Wrap> {
+export async function wrap(password: string, key: Uint8Array): Promise<Wrap> {
   const salt = generateSalt()
   const derived = await deriveKey(password, salt)
   try {
@@ -48,15 +48,25 @@ async function wrap(password: string, key: Uint8Array): Promise<Wrap> {
   }
 }
 
-export async function makeHeader(password: string, key = generateSalt()) {
+export function checkMaster(password: string) {
   if ([...password].length < 10) throw Error('主密码至少 10 个字符')
+}
+
+/** 创建保险库或用已有数据密钥重建两份封装。 */
+export async function makeHeader(password: string, key = generateSalt()) {
+  checkMaster(password)
   const code = generateRecoveryCode()
-  const header: Header = {
-    format: 3,
-    master: await wrap(password, key),
-    recovery: await wrap(code, key),
+  try {
+    const header: Header = {
+      format: 3,
+      master: await wrap(password, key),
+      recovery: await wrap(code, key),
+    }
+    return { header, code, key }
+  } catch (error) {
+    key.fill(0)
+    throw error
   }
-  return { header, code, key }
 }
 
 export async function openHeader(header: Header, password: string, recovery = false) {
