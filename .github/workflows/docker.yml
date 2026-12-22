@@ -6,17 +6,25 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
-      publish_single:
-        description: '发布修复日志的单用户镜像到 single，未勾选时仅验证构建'
-        type: boolean
-        default: false
+      target:
+        description: '选择要发布的镜像，默认只验证单用户版构建'
+        type: choice
+        required: true
+        default: check-single
+        options:
+          - check-single
+          - latest
+          - single
 
 jobs:
   docker:
-    name: ${{ github.event_name == 'push' && '多用户版 latest' || '单用户版 single' }}
+    name: ${{ github.event_name == 'push' && 'latest' || inputs.target }}
     if: github.event_name == 'push' || github.ref == 'refs/heads/master'
-    concurrency: vault2fa-image-${{ github.event_name }}
+    concurrency: image-${{ (github.event_name == 'push' || inputs.target == 'latest') && 'latest' || 'single' }}
     runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ (github.event_name == 'push' || inputs.target == 'latest') && 'latest' || 'single' }}
+      PUBLISH: ${{ github.event_name == 'push' || inputs.target == 'latest' || inputs.target == 'single' }}
     permissions:
       contents: read
       packages: write
@@ -29,7 +37,7 @@ jobs:
 
       # 单用户版固定到 v0.0.1 对应的提交，独立构建，避免混入多用户服务及数据库脚本。
       - name: 检出单用户版源码
-        if: github.event_name == 'workflow_dispatch'
+        if: env.IMAGE_TAG == 'single'
         uses: actions/checkout@v4
         with:
           ref: 752988b66ae9b055aadeff50842e1083ad0043a3
@@ -37,14 +45,14 @@ jobs:
           persist-credentials: false
 
       - name: 准备单用户版 Go 工具链
-        if: github.event_name == 'workflow_dispatch'
+        if: env.IMAGE_TAG == 'single'
         uses: actions/setup-go@v5
         with:
           go-version-file: single-source/server/go.mod
           cache-dependency-path: single-source/server/go.sum
 
       - name: 应用单用户构建和日志补丁并运行回归测试
-        if: github.event_name == 'workflow_dispatch'
+        if: env.IMAGE_TAG == 'single'
         working-directory: single-source
         run: |
           git apply ../.github/single-logging.patch ../.github/single-build.patch
@@ -61,7 +69,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push' || inputs.publish_single
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -71,9 +79,9 @@ jobs:
       - name: 构建双架构镜像
         uses: docker/build-push-action@v5
         with:
-          context: ${{ github.event_name == 'push' && '.' || './single-source' }}
+          context: ${{ env.IMAGE_TAG == 'latest' && '.' || './single-source' }}
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' || inputs.publish_single }}
-          tags: ghcr.io/${{ github.repository_owner }}/vault2fa:${{ github.event_name == 'push' && 'latest' || 'single' }}
-          cache-from: type=gha,scope=${{ github.event_name }}
-          cache-to: type=gha,mode=max,scope=${{ github.event_name }}
+          push: ${{ env.PUBLISH }}
+          tags: ghcr.io/${{ github.repository_owner }}/vault2fa:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=${{ env.IMAGE_TAG }}
+          cache-to: type=gha,mode=max,scope=${{ env.IMAGE_TAG }}
