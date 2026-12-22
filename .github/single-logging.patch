@@ -1,0 +1,401 @@
+--- a/server/main.go
++++ b/server/main.go
+@@ -74,3 +74,2 @@
+ 	// 中间件
+-	r.Use(middleware.Logger)
+ 	r.Use(middleware.Recoverer)
+--- a/server/internal/config/config.go
++++ b/server/internal/config/config.go
+@@ -85,5 +85,2 @@
+ 		}
+-		logger.Info("[Config] Git API: %s", apiURL)
+-		logger.Info("[Config] Git Repo: %s", repo)
+-		logger.Info("[Config] Git Token: %s...", token[:min(10, len(token))])
+ 
+@@ -107,5 +104,2 @@
+ 		}
+-		logger.Info("[Config] WebDAV URL: %s", url)
+-		logger.Info("[Config] WebDAV Username: %s", username)
+-		logger.Info("[Config] WebDAV Path: %s", path)
+ 
+@@ -120,10 +114,2 @@
+ 
+-// min 返回两个整数中的较小值
+-func min(a, b int) int {
+-	if a < b {
+-		return a
+-	}
+-	return b
+-}
+-
+ // getEnv 获取环境变量，如果不存在则返回默认值
+--- a/server/internal/handlers/handlers.go
++++ b/server/internal/handlers/handlers.go
+@@ -28,3 +28,3 @@
+ 	if err != nil {
+-		logger.Error("查询 vault 是否存在失败: %v", err)
++		logger.Error("查询 vault 是否存在失败")
+ 		respondJSON(w, map[string]string{"error": "服务器内部错误"}, http.StatusInternalServerError)
+@@ -56,4 +56,2 @@
+ 
+-	logger.Info("尝试获取 vault, loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+-
+ 	// 获取 vault
+@@ -61,3 +59,3 @@
+ 	if err != nil {
+-		logger.Error("拉取 vault 失败: %v", err)
++		logger.Error("拉取 vault 失败")
+ 		respondJSON(w, map[string]string{"error": "服务器内部错误"}, http.StatusInternalServerError)
+@@ -72,3 +70,2 @@
+ 
+-	logger.Info("成功返回 vault, version: %s", result.Version)
+ 	respondJSON(w, result, http.StatusOK)
+@@ -95,4 +92,2 @@
+ 
+-	logger.Info("尝试保存 vault, loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+-
+ 	// 解析请求体
+@@ -104,3 +99,3 @@
+ 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+-		logger.Error("解析请求体失败: %v", err)
++		logger.Error("解析请求体失败")
+ 		respondJSON(w, map[string]string{"error": "无效的请求体"}, http.StatusBadRequest)
+@@ -118,3 +113,2 @@
+ 		oldVersion = *body.Version
+-		logger.Info("期望的旧版本: %s", oldVersion)
+ 	} else {
+@@ -126,3 +120,3 @@
+ 	if err != nil {
+-		logger.Error("推送 vault 失败: %v", err)
++		logger.Error("推送 vault 失败")
+ 
+@@ -137,3 +131,2 @@
+ 
+-	logger.Info("成功保存 vault, 新版本: %s", newVersion)
+ 	respondJSON(w, map[string]string{"version": newVersion}, http.StatusOK)
+@@ -151,3 +144,3 @@
+ 	if err := json.NewEncoder(w).Encode(data); err != nil {
+-		logger.Error("编码 JSON 响应失败: %v", err)
++		logger.Error("编码 JSON 响应失败")
+ 	}
+--- a/server/internal/storage/local.go
++++ b/server/internal/storage/local.go
+@@ -74,3 +74,2 @@
+ 	logger.Info("[Local] GET vault: %s", p.vaultFile)
+-	logger.Info("[Local] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+ 
+@@ -127,4 +126,2 @@
+ 	logger.Info("[Local] PUT vault: %s", p.vaultFile)
+-	logger.Info("[Local] oldVersion: %s", oldVersion)
+-	logger.Info("[Local] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+ 
+@@ -141,3 +138,2 @@
+ 			currentVersion := fmt.Sprintf("%d", stat.ModTime().UnixMilli())
+-			logger.Info("[Local] 当前版本: %s, 期望版本: %s", currentVersion, oldVersion)
+ 
+@@ -202,3 +198,2 @@
+ 	newVersion := fmt.Sprintf("%d", stat.ModTime().UnixMilli())
+-	logger.Info("[Local] 新版本: %s", newVersion)
+ 
+--- a/server/internal/storage/git.go
++++ b/server/internal/storage/git.go
+@@ -7,3 +7,2 @@
+ 	"fmt"
+-	"io"
+ 	"net/http"
+@@ -62,5 +61,2 @@
+ 	logger.Info("[Git] 初始化 Git 存储提供者")
+-	logger.Info("[Git] API URL: %s", apiURL)
+-	logger.Info("[Git] Repo: %s", repo)
+-	logger.Info("[Git] Token: %s...", token[:min(10, len(token))])
+ 
+@@ -79,7 +75,5 @@
+ 
+-	logger.Info("[Git] 检查 vault 是否存在: %s", url)
+-
+ 	req, err := http.NewRequest("GET", url, nil)  // 改为 GET
+ 	if err != nil {
+-		logger.Error("[Git] 创建请求失败: %v", err)
++		logger.Error("[Git] 创建请求失败")
+ 		return false, fmt.Errorf("创建 HTTP 请求失败: %w", err)
+@@ -91,8 +85,5 @@
+ 
+-	// 日志中只显示 token 前缀
+-	logger.Info("[Git] Authorization: token %s...", p.token[:min(10, len(p.token))])
+-
+ 	resp, err := p.client.Do(req)
+ 	if err != nil {
+-		logger.Error("[Git] 请求失败: %v", err)
++		logger.Error("[Git] 请求失败")
+ 		return false, nil // 网络错误视为不存在
+@@ -112,8 +103,5 @@
+ 
+-	logger.Info("[Git] GET vault: %s", url)
+-	logger.Info("[Git] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+-
+ 	req, err := http.NewRequest("GET", url, nil)
+ 	if err != nil {
+-		logger.Error("[Git] 创建请求失败: %v", err)
++		logger.Error("[Git] 创建请求失败")
+ 		return nil, fmt.Errorf("创建 HTTP 请求失败: %w", err)
+@@ -127,3 +115,3 @@
+ 	if err != nil {
+-		logger.Error("[Git] HTTP 请求失败: %v", err)
++		logger.Error("[Git] HTTP 请求失败")
+ 		return nil, fmt.Errorf("HTTP 请求失败: %w", err)
+@@ -140,5 +128,4 @@
+ 	if resp.StatusCode != http.StatusOK {
+-		body, _ := io.ReadAll(resp.Body)
+-		logger.Error("[Git] API 错误: %d %s", resp.StatusCode, string(body))
+-		return nil, fmt.Errorf("Git API 请求失败: %d %s", resp.StatusCode, string(body))
++		logger.Error("[Git] API 错误: %d", resp.StatusCode)
++		return nil, fmt.Errorf("Git API 请求失败: %d", resp.StatusCode)
+ 	}
+@@ -147,3 +134,3 @@
+ 	if err := json.NewDecoder(resp.Body).Decode(&fileResp); err != nil {
+-		logger.Error("[Git] 解析 JSON 失败: %v", err)
++		logger.Error("[Git] 解析 JSON 失败")
+ 		return nil, fmt.Errorf("解析 JSON 响应失败: %w", err)
+@@ -156,3 +143,3 @@
+ 	if err != nil {
+-		logger.Error("[Git] Base64 解码失败: %v", err)
++		logger.Error("[Git] Base64 解码失败")
+ 		return nil, fmt.Errorf("Base64 解码失败: %w", err)
+@@ -165,3 +152,3 @@
+ 	if err := json.Unmarshal(content, &storedData); err != nil {
+-		logger.Error("[Git] 解析 vault JSON 失败: %v", err)
++		logger.Error("[Git] 解析 vault JSON 失败")
+ 		return nil, fmt.Errorf("解析 vault JSON 失败: %w", err)
+@@ -185,4 +172,2 @@
+ func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVault, oldVersion string) (string, error) {
+-	logger.Info("[Git] PUT vault, oldVersion: %s", oldVersion)
+-	logger.Info("[Git] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+ 
+@@ -193,3 +178,3 @@
+ 		if err != nil {
+-			logger.Error("[Git] 验证失败: %v", err)
++			logger.Error("[Git] 验证失败")
+ 			return "", err
+@@ -213,3 +198,3 @@
+ 	if err != nil {
+-		logger.Error("[Git] 序列化 JSON 失败: %v", err)
++		logger.Error("[Git] 序列化 JSON 失败")
+ 		return "", fmt.Errorf("序列化 vault JSON 失败: %w", err)
+@@ -231,3 +216,3 @@
+ 	if err != nil {
+-		logger.Error("[Git] 序列化请求失败: %v", err)
++		logger.Error("[Git] 序列化请求失败")
+ 		return "", fmt.Errorf("序列化请求 JSON 失败: %w", err)
+@@ -236,3 +221,2 @@
+ 	url := fmt.Sprintf("%s/repos/%s/contents/%s", p.apiURL, p.repo, p.vaultFile)
+-	logger.Info("[Git] PUT 请求: %s", url)
+ 
+@@ -240,3 +224,3 @@
+ 	if err != nil {
+-		logger.Error("[Git] 创建请求失败: %v", err)
++		logger.Error("[Git] 创建请求失败")
+ 		return "", fmt.Errorf("创建 HTTP 请求失败: %w", err)
+@@ -251,3 +235,3 @@
+ 	if err != nil {
+-		logger.Error("[Git] HTTP 请求失败: %v", err)
++		logger.Error("[Git] HTTP 请求失败")
+ 		return "", fmt.Errorf("HTTP 请求失败: %w", err)
+@@ -261,4 +245,2 @@
+ 		logger.Info("[Git] 422 错误且无旧版本，尝试获取现有 SHA 并重试...")
+-		body, _ := io.ReadAll(resp.Body)
+-		logger.Info("[Git] 422 响应: %s", string(body))
+ 
+@@ -267,3 +249,3 @@
+ 		if err != nil {
+-			logger.Error("[Git] 获取现有 vault 失败: %v", err)
++			logger.Error("[Git] 获取现有 vault 失败")
+ 			return "", fmt.Errorf("文件已存在但无法获取现有版本: %w", err)
+@@ -286,5 +268,4 @@
+ 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+-		body, _ := io.ReadAll(resp.Body)
+-		logger.Error("[Git] API 错误: %d %s", resp.StatusCode, string(body))
+-		return "", fmt.Errorf("Git API 请求失败: %d %s", resp.StatusCode, string(body))
++		logger.Error("[Git] API 错误: %d", resp.StatusCode)
++		return "", fmt.Errorf("Git API 请求失败: %d", resp.StatusCode)
+ 	}
+@@ -293,3 +274,3 @@
+ 	if err := json.NewDecoder(resp.Body).Decode(&updateResp); err != nil {
+-		logger.Error("[Git] 解析响应失败: %v", err)
++		logger.Error("[Git] 解析响应失败")
+ 		return "", fmt.Errorf("解析 JSON 响应失败: %w", err)
+--- a/server/internal/storage/webdav.go
++++ b/server/internal/storage/webdav.go
+@@ -37,5 +37,2 @@
+ 	logger.Info("[WebDAV] 初始化 WebDAV 存储提供者")
+-	logger.Info("[WebDAV] URL: %s", url)
+-	logger.Info("[WebDAV] Username: %s", username)
+-	logger.Info("[WebDAV] Path: %s", path)
+ 
+@@ -57,7 +54,5 @@
+ 
+-	logger.Info("[WebDAV] 检查 vault 是否存在: %s", url)
+-
+ 	req, err := http.NewRequest("HEAD", url, nil)
+ 	if err != nil {
+-		logger.Error("[WebDAV] 创建请求失败: %v", err)
++		logger.Error("[WebDAV] 创建请求失败")
+ 		return false, fmt.Errorf("创建 HTTP 请求失败: %w", err)
+@@ -69,3 +64,3 @@
+ 	if err != nil {
+-		logger.Error("[WebDAV] 请求失败: %v", err)
++		logger.Error("[WebDAV] 请求失败")
+ 		return false, nil // 网络错误视为不存在
+@@ -85,8 +80,5 @@
+ 
+-	logger.Info("[WebDAV] GET vault: %s", url)
+-	logger.Info("[WebDAV] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+-
+ 	req, err := http.NewRequest("GET", url, nil)
+ 	if err != nil {
+-		logger.Error("[WebDAV] 创建请求失败: %v", err)
++		logger.Error("[WebDAV] 创建请求失败")
+ 		return nil, fmt.Errorf("创建 HTTP 请求失败: %w", err)
+@@ -99,3 +91,3 @@
+ 	if err != nil {
+-		logger.Error("[WebDAV] HTTP 请求失败: %v", err)
++		logger.Error("[WebDAV] HTTP 请求失败")
+ 		return nil, fmt.Errorf("HTTP 请求失败: %w", err)
+@@ -112,5 +104,4 @@
+ 	if resp.StatusCode != http.StatusOK {
+-		body, _ := io.ReadAll(resp.Body)
+-		logger.Error("[WebDAV] 请求失败: %d %s", resp.StatusCode, string(body))
+-		return nil, fmt.Errorf("WebDAV 请求失败: %d %s", resp.StatusCode, string(body))
++		logger.Error("[WebDAV] 请求失败: %d", resp.StatusCode)
++		return nil, fmt.Errorf("WebDAV 请求失败: %d", resp.StatusCode)
+ 	}
+@@ -120,3 +111,3 @@
+ 	if err != nil {
+-		logger.Error("[WebDAV] 读取响应失败: %v", err)
++		logger.Error("[WebDAV] 读取响应失败")
+ 		return nil, fmt.Errorf("读取 HTTP 响应失败: %w", err)
+@@ -129,3 +120,3 @@
+ 	if err := json.Unmarshal(content, &storedData); err != nil {
+-		logger.Error("[WebDAV] 解析 JSON 失败: %v", err)
++		logger.Error("[WebDAV] 解析 JSON 失败")
+ 		return nil, fmt.Errorf("解析 vault JSON 失败: %w", err)
+@@ -147,4 +138,2 @@
+ 
+-	logger.Info("[WebDAV] 返回 vault, version: %s", etag)
+-
+ 	return &types.VaultResponse{
+@@ -157,4 +146,2 @@
+ func (p *WebDAVProvider) Put(username, loginHash string, vault *types.EncryptedVault, oldVersion string) (string, error) {
+-	logger.Info("[WebDAV] PUT vault, oldVersion: %s", oldVersion)
+-	logger.Info("[WebDAV] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
+ 
+@@ -165,3 +152,3 @@
+ 		if err != nil {
+-			logger.Error("[WebDAV] 验证失败: %v", err)
++			logger.Error("[WebDAV] 验证失败")
+ 			return "", err
+@@ -185,3 +172,3 @@
+ 	if err != nil {
+-		logger.Error("[WebDAV] 序列化 JSON 失败: %v", err)
++		logger.Error("[WebDAV] 序列化 JSON 失败")
+ 		return "", fmt.Errorf("序列化 vault JSON 失败: %w", err)
+@@ -192,3 +179,2 @@
+ 	url := fmt.Sprintf("%s%s/%s", p.url, p.basePath, p.vaultFile)
+-	logger.Info("[WebDAV] PUT 请求: %s", url)
+ 
+@@ -196,3 +182,3 @@
+ 	if err != nil {
+-		logger.Error("[WebDAV] 创建请求失败: %v", err)
++		logger.Error("[WebDAV] 创建请求失败")
+ 		return "", fmt.Errorf("创建 HTTP 请求失败: %w", err)
+@@ -206,3 +192,2 @@
+ 		req.Header.Set("If-Match", oldVersion)
+-		logger.Info("[WebDAV] 设置 If-Match: %s", oldVersion)
+ 	}
+@@ -212,3 +197,3 @@
+ 	if err != nil {
+-		logger.Error("[WebDAV] HTTP 请求失败: %v", err)
++		logger.Error("[WebDAV] HTTP 请求失败")
+ 		return "", fmt.Errorf("HTTP 请求失败: %w", err)
+@@ -225,5 +210,4 @@
+ 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
+-		body, _ := io.ReadAll(resp.Body)
+-		logger.Error("[WebDAV] 请求失败: %d %s", resp.StatusCode, string(body))
+-		return "", fmt.Errorf("WebDAV 请求失败: %d %s", resp.StatusCode, string(body))
++		logger.Error("[WebDAV] 请求失败: %d", resp.StatusCode)
++		return "", fmt.Errorf("WebDAV 请求失败: %d", resp.StatusCode)
+ 	}
+@@ -236,4 +220,2 @@
+ 
+-	logger.Info("[WebDAV] 保存成功, 新 ETag: %s", newETag)
+-
+ 	return newETag, nil
+--- /dev/null
++++ b/server/internal/storage/logging_test.go
+@@ -0,0 +1,67 @@
++package storage
++
++import (
++	"bytes"
++	"io"
++	"log"
++	"net/http"
++	"strings"
++	"testing"
++
++	"github.com/lizhenmiao/vault2fa/internal/config"
++)
++
++// 用合成响应验证存储错误不会把远端正文传给日志或上层。
++type failedTransport struct{}
++
++func (failedTransport) RoundTrip(*http.Request) (*http.Response, error) {
++	return &http.Response{
++		StatusCode: 500,
++		Body:       io.NopCloser(strings.NewReader("fixture-response")),
++	}, nil
++}
++
++func TestStorageLogPrivacy(t *testing.T) {
++	var logs bytes.Buffer
++	defer log.SetOutput(log.Writer())
++	log.SetOutput(&logs)
++	const endpoint = "https://example.invalid/fixture-endpoint"
++	const token = "token-test-synthetic"
++	const proof = "hash-test-synthetic"
++	t.Setenv("STORAGE_TYPE", "git")
++	t.Setenv("GIT_API_URL", endpoint)
++	t.Setenv("GIT_REPO", "fixture/repo")
++	t.Setenv("GIT_TOKEN", token)
++	if _, err := config.Load(); err != nil {
++		t.Fatal("合成配置应能加载")
++	}
++	git, err := NewGitProvider(endpoint, token, "fixture/repo")
++	if err != nil {
++		t.Fatal("无法创建 Git 存储")
++	}
++	dav, err := NewWebDAVProvider(endpoint, "fixture-user", "fixture-password", "/")
++	if err != nil {
++		t.Fatal("无法创建 WebDAV 存储")
++	}
++	git.client.Transport = failedTransport{}
++	dav.client.Transport = failedTransport{}
++	for _, provider := range []Provider{git, dav} {
++		_, err := provider.Get("", proof)
++		if err == nil || strings.Contains(err.Error(), "fixture-response") {
++			t.Fatal("远端错误应只保留状态信息")
++		}
++	}
++	local, err := NewLocalProvider(t.TempDir())
++	if err != nil {
++		t.Fatal("无法创建本地存储")
++	}
++	_, _ = local.Get("", proof)
++	if logs.Len() == 0 {
++		t.Fatal("未捕获日志")
++	}
++	for _, marker := range []string{token[:10], proof[:8], "fixture-user", "fixture-endpoint", "fixture-response"} {
++		if strings.Contains(logs.String(), marker) {
++			t.Fatal("日志不应含认证片段、地址、用户名或响应正文")
++		}
++	}
++}
