@@ -20,7 +20,7 @@ services:
       POSTGRES_DB: vault2fa
       POSTGRES_PASSWORD: *db-password
     volumes:
-      # 首次启动时初始化。旧命名卷不会自动迁移，请先备份再恢复。
+      # 首次启动时初始化。已有实例请保留原数据库目录。
       - ./data/pg:/var/lib/postgresql/data
     healthcheck:
       # 初始化期间的临时数据库只开本地套接字。等 TCP 就绪后再启动后端。
