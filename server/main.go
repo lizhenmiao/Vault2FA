@@ -97,7 +97,7 @@ func main() {
 		defer stop()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Printf("Vault2FA 已启动 %s", srv.Addr)
+	log.Printf("HTTP 服务已启动 %s", srv.Addr)
 	if err = srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

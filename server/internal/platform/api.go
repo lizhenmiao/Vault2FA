@@ -126,6 +126,7 @@ func New(ctx context.Context, db *pgxpool.Pool, secure bool, bootstrap string, b
 	return r, nil
 }
 
+// 会话 Cookie 和客户端请求头属于固定协议，独立于界面名称。
 func (a *API) cookieName() string {
 	if a.secure {
 		return "__Host-vault2fa"

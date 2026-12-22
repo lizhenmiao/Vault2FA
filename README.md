@@ -93,6 +93,10 @@ docker compose ps vault2fa
 
 ## 开发与测试
 
+### 修改应用显示名称
+
+修改 `web/src/config/app.ts` 中的 `APP_NAME`，重新构建前端后，页面标题、界面、PWA 安装名称和备份文件名前缀会一起更新。`APP_DESCRIPTION` 控制 PWA 简介。请保留认证协议和存储标识，避免影响已有账号登录和离线数据读取。
+
 ### 本地 Compose
 
 根目录的 `docker-compose.yml` 和 `.env` 仅在本地使用，均由 Git 忽略。将 `.env.example` 复制为 `.env`，按注释填入两个不同的随机值。已有配置时只补充缺少的项。

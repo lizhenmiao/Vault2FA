@@ -3,6 +3,9 @@ import { deriveLoginHash, deriveMasterKey } from './derive'
 import { generateRecoveryCode, isValidRecoveryCode, normalizeRecoveryCode } from './recovery'
 import { checkMaster, makeHeader, openHeader, wrap, type Header, type Snapshot } from './records'
 
+// 已有账号的登录和恢复凭据均依赖这个固定的协议标识，禁止随产品改名。
+const AUTH_DOMAIN = 'Vault2FA'
+
 export interface Identity {
   email: string
   scope: string
@@ -17,7 +20,7 @@ export async function accessProof(
   const email = identity.email.trim().toLowerCase()
   if (!identity.scope || !email) throw Error('无法读取认证设置，请刷新页面后重试')
   const value = purpose === 'recovery' ? recoveryValue(secret) : secret
-  const salt = JSON.stringify(['Vault2FA', identity.scope, email, purpose])
+  const salt = JSON.stringify([AUTH_DOMAIN, identity.scope, email, purpose])
   const key = await deriveMasterKey(value, salt)
   try {
     return await deriveLoginHash(key)

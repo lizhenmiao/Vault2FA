@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 const path = (name) => fileURLToPath(new URL('../public/' + name, import.meta.url))
-const key = (size) => sharp(path('vault2fa.svg'), { density: 1024 }).resize(size, size)
+const key = (size) => sharp(path('app-icon.svg'), { density: 1024 }).resize(size, size)
 const ICON_BACKGROUND = '#1954ff'
 
 // 安装图标填满方形画布，交由系统按设备样式裁切。

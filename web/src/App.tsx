@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { APP_NAME } from '@/config/app'
 import { useVault } from './hooks/useVault'
 import { VaultProvider } from './hooks/VaultProvider'
 import { VaultPage } from './pages/VaultPage'
@@ -14,7 +15,7 @@ import { applyTheme } from '@/utils/theme'
 
 function RoutesBySession() {
   const { loading, user, unlocked } = useVault()
-  if (loading) return <div className="gate">正在加载 Vault2FA…</div>
+  if (loading) return <div className="gate">正在加载 {APP_NAME}…</div>
   if (!user)
     return (
       <Routes>
@@ -48,7 +49,7 @@ export default function App() {
     return () => mq.removeEventListener('change', applyTheme)
   }, [])
   if (!window.crypto?.subtle)
-    return <div className="gate">请使用 HTTPS 或 localhost 打开 Vault2FA</div>
+    return <div className="gate">请使用 HTTPS 或 localhost 打开 {APP_NAME}</div>
   return (
     <BrowserRouter>
       <VaultProvider>

@@ -572,7 +572,7 @@ export function VaultPage() {
               <Button variant="link" onClick={clearSearch}>清除筛选，返回当前列表</Button>
             ) : view === 0 ? (
               <>
-                <p>扫描二维码、手动输入，或从旧版 Vault2FA 导入。</p>
+                <p>扫描二维码、手动输入或导入加密备份。</p>
                 <Button variant="primary" onClick={() => setDialog('add')}>
                   添加账户
                 </Button>

@@ -3,8 +3,11 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
+import { APP_DESCRIPTION, APP_NAME } from './src/config/app'
 
-// https://vite.dev/config/
+// 标题和双引号属性共用 HTML 转义后的展示名。
+const htmlAppName = APP_NAME.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+
 export default defineConfig(({ mode }) => {
   // 加载环境变量（用于开发代理目标）
   const env = loadEnv(mode, process.cwd(), '')
@@ -14,15 +17,19 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
+      {
+        name: 'app-title',
+        transformIndexHtml: (html) => html.replaceAll('__APP_NAME__', () => htmlAppName),
+      },
       react(),
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
         manifest: {
-          name: 'Vault2FA',
-          short_name: 'Vault2FA',
-          description: '自托管、端到端加密、可同步的两步验证管理器',
+          name: APP_NAME,
+          short_name: APP_NAME,
+          description: APP_DESCRIPTION,
           theme_color: '#1954ff',
           background_color: '#ffffff',
           display: 'standalone',
@@ -54,7 +61,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith('/api/brand-assets/'),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'vault2fa-brand-images',
+                cacheName: 'vault:brand-images',
                 cacheableResponse: { statuses: [200] },
                 expiration: { maxEntries: 384, maxAgeSeconds: 60 * 60 * 24 * 60 },
               },

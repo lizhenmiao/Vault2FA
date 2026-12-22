@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareSignIn } from '@/sync/access'
 import { accessProof, prepareChange, recoveryValue } from '../access'
+import { deriveLoginHash, deriveMasterKey } from '../derive'
 import { makeHeader, openHeader, encodeChanges, readBackup, type Header } from '../records'
 import { createAccountFromParsed } from '@/totp'
+
+vi.mock('@/config/app', () => ({ APP_NAME: '示例应用' }))
 
 const identity = { email: 'test@example.com', scope: 'synthetic-deployment' }
 const master = 'synthetic-master-secret'
@@ -18,6 +21,17 @@ const account = createAccountFromParsed({
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('展示名变化后仍使用固定的账号认证协议', async () => {
+  const salt = '["Vault2FA","synthetic-deployment","test@example.com","login"]'
+  const key = await deriveMasterKey(master, salt)
+  try {
+    const proof = await accessProof(identity, master, 'login')
+    expect(proof === await deriveLoginHash(key)).toBe(true)
+  } finally {
+    key.fill(0)
+  }
+})
 
 it('认证值绑定部署、规范化邮箱和用途，恢复码允许省略分隔符', async () => {
   const { code } = await makeHeader(master)
@@ -41,6 +55,7 @@ it('注册、登录和自助恢复请求不包含主密码、恢复码或明文�
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get('X-Vault2FA')).toBe('web')
       const body = JSON.parse(String(init.body))
       requests.push({ path, body })
       return Response.json(

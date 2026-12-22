@@ -1,4 +1,8 @@
 import type { Snapshot } from '@/crypto/records'
+
+// 请求头与后端校验约定一致，独立于界面名称。
+const CLIENT_HEADER = 'X-Vault2FA'
+
 export interface User {
   id: string
   email: string
@@ -27,7 +31,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, user?
     cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
-      'X-Vault2FA': 'web',
+      [CLIENT_HEADER]: 'web',
       ...(user ? { 'X-Account': user.id } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
