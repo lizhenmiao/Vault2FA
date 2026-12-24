@@ -159,7 +159,7 @@ export function AccountEditor({
   return (
     <>
       <BaseModal
-        open={open && !scanner.open}
+        open={open && !scanner.open && (!showSecret || verified)}
         onClose={onClose}
         busy={busy}
         title={account ? '编辑账户' : preview ? '确认导入' : '添加账户'}
@@ -233,6 +233,7 @@ export function AccountEditor({
                   placeholder={protectedSecret ? '••••••••••••••••' : 'Base32'}
                   onRequestReveal={protectedSecret ? () => setVerifying(true) : undefined}
                   defaultValue={verified ? account?.secret : undefined}
+                  autoFocus={showSecret && verified}
                   initiallyVisible={verified}
                   allowCopy={verified}
                 />
