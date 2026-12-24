@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/Input'
 import { FolderSelect, Select } from '@/components/ui/Select'
 import { useState, type FormEvent } from 'react'
 import { Camera } from 'lucide-react'
+import { PasswordField } from './ui/PasswordField'
+import { VerifyMasterDialog } from './VerifyMasterDialog'
 import { BaseModal } from './ui/BaseModal'
 import { QRScannerFullscreen } from './QRScannerFullscreen'
 import { QRImageUpload } from './QRImageUpload'
@@ -26,17 +28,22 @@ import { normalizeServiceDomain } from '@/utils/brand-icon'
 export function AccountEditor({
   open,
   account,
+  showSecret = false,
   folder,
   onClose,
 }: {
   open: boolean
   account?: Account
+  showSecret?: boolean
   folder: string
   onClose: () => void
 }) {
   const { accounts, folders, updateAccount, addAccountsBatch } = useVault()
   const { catalog } = useBrandCatalog()
   const [manual, setManual] = useState(Boolean(account))
+  const [verifying, setVerifying] = useState(showSecret)
+  const [verified, setVerified] = useState(false)
+  const protectedSecret = account && !verified
   const scanner = useOverlay<boolean>()
   const [error, setError] = useState('')
   const [uri, setUri] = useState('')
@@ -122,7 +129,7 @@ export function AccountEditor({
       if (manual) {
         const issuer = field('issuer'),
           label = field('label') || issuer,
-          secret = field('secret').replace(/\s/g, '').toUpperCase()
+          secret = protectedSecret ? account.secret : field('secret').replace(/\s/g, '').toUpperCase()
         if (!issuer || (!isValidBase32Secret(secret) && secret !== account?.secret))
           throw Error('请输入服务名和有效的 Base32 密钥')
         if (account) await updateAccount(account.id, { issuer, label, secret, ...extra })
@@ -217,17 +224,19 @@ export function AccountEditor({
                 邮箱或账号
                 <Input name="label" defaultValue={account?.label} placeholder="name@example.com" />
               </Label>
-              <Label>
-                密钥
-                <Input
-                  type="password"
+              {open && (
+                <PasswordField
+                  key={verified ? 'editable' : 'masked'}
+                  label="密钥"
                   name="secret"
-                  required
-                  defaultValue={account?.secret}
                   autoComplete="new-password"
-                  placeholder="Base32"
+                  placeholder={protectedSecret ? '••••••••••••••••' : 'Base32'}
+                  onRequestReveal={protectedSecret ? () => setVerifying(true) : undefined}
+                  defaultValue={verified ? account?.secret : undefined}
+                  initiallyVisible={verified}
+                  allowCopy={verified}
                 />
-              </Label>
+              )}
             </>
           ) : preview ? (
             <>
@@ -327,6 +336,16 @@ export function AccountEditor({
           )}
         </div>
       </BaseModal>
+      {open && verifying && (
+        <VerifyMasterDialog
+          purpose="查看或修改密钥"
+          onClose={() => showSecret ? onClose() : setVerifying(false)}
+          onVerified={() => {
+            setVerifying(false)
+            setVerified(true)
+          }}
+        />
+      )}
       {scanner.value && (
         <QRScannerFullscreen key={scanner.key} open={open && scanner.open} onScan={parse} onClose={scanner.close} />
       )}

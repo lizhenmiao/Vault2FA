@@ -905,6 +905,12 @@ nav hr {
 .secretField .fieldInput:not([type='search']) {
   padding-right: 48px;
 }
+.secretField [data-copy] .fieldInput:not([type='search']) {
+  padding-right: 90px;
+}
+.secretField .icon.copySecret {
+  right: 43px;
+}
 .secretField .fieldInput::-ms-reveal {
   display: none;
 }

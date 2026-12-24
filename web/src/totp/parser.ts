@@ -114,16 +114,9 @@ export function isValidBase32Secret(secret: string): boolean {
  * @param account - 账户信息
  * @returns otpauth URI 字符串
  */
-export function generateOTPAuthURI(account: {
-  issuer: string
-  label: string
-  secret: string
-  algorithm: string
-  digits: number
-  period: number
-}): string {
+export function generateOTPAuthURI(account: Omit<ParsedOTPAuthURI, 'type'>): string {
   const params = new URLSearchParams({
-    secret: account.secret,
+    secret: account.secret.replace(/\s/g, '').replace(/=+$/, '').toUpperCase(),
     issuer: account.issuer,
     algorithm: account.algorithm,
     digits: account.digits.toString(),

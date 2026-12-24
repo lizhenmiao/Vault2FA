@@ -1,0 +1,30 @@
+{
+  "vault": {
+    "version": 2,
+    "username": "demo",
+    "kdf": {
+      "algo": "argon2id",
+      "memKiB": 65536,
+      "iterations": 3,
+      "parallelism": 1
+    },
+    "loginHash": "l1rboKgbToPXV7F76D5/wdVHKUrDLqAbSZbSA1GpAuY=",
+    "wrappedKeys": {
+      "password": {
+        "nonce": "Qj4SHwZa69lG3zSr",
+        "ct": "QujMIlASFLZsWQ6LjfK34xasuAibOPmWvnwi3v3QRfDQwKfEdvhksquK4lrVPscW"
+      },
+      "recovery": {
+        "salt": "ZcCvgX5kMsXFCrNm/HK8nkJWIVkzld0FMR2gETzPU2k=",
+        "nonce": "edtnvhHSm7Bkpv75",
+        "ct": "/+9gmcuIWd+doclHexOGJGcJhbBAQ1w777ElGI+PALKONNJHONqMsRIZ2QlLFAzS"
+      }
+    },
+    "vault": {
+      "nonce": "/Gq++s2/wB9oDHGy",
+      "ct": "48wwutFg3j5I9vx8iFoKs6BYvSIwYksK2wK4WR3rva4BvwfCKsqZPguP4VYfblCUUJiIIck30H9qVrFPIVv3vUNrQxyjUHmqWTphJ/I+GBEstyySDLgbhg5wX304INxXgxscQeVD85WThqOkGoH4sRRJVT7w6komZ3vl95NgGM9uevCu7CgymOfRG07CTPveeCtHbUMVg79TO6AK78yCaGpAm9Q3EHjiRjXe2+Q44qZUZafg0uD6yzgZiV/C57HhyX0jnYe629gsyr1CRzPgGC6qfNpvmb7eRn/PS9sctI1bjpOAjLU6cvNb8EuoQEvQpHcq4hf6LRJjvFFVBDcMXHs50J/NiUvd3KduXAqhs7EuEtTLowPH1aEFUTzuvBexjwi8q89UXO0tnBnOxYme"
+    },
+    "updatedAt": "2026-12-24T01:34:59.333Z"
+  },
+  "updatedAt": "2026-12-01T00:00:00.000Z"
+}

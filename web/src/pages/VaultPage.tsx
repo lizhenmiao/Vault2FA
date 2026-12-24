@@ -48,6 +48,7 @@ type Dialog =
   | 'add'
   | 'edit'
   | 'note'
+  | 'secret'
   | 'qr'
   | 'delete'
   | 'import'
@@ -158,7 +159,7 @@ export function VaultPage() {
       }
     })
   }
-  function openAccount(action: 'edit' | 'note' | 'qr' | 'delete', accountId: string) {
+  function openAccount(action: 'edit' | 'secret' | 'note' | 'qr' | 'delete', accountId: string) {
     setID(accountId)
     setDialog(action)
   }
@@ -532,6 +533,7 @@ export function VaultPage() {
                   }
                   edit={() => openAccount('edit', a.id)}
                   viewNote={() => openAccount('note', a.id)}
+                  viewSecret={() => openAccount('secret', a.id)}
                   exportQR={() => openAccount('qr', a.id)}
                   trash={() => openAccount('delete', a.id)}
                   favorite={() => void run(
@@ -588,11 +590,12 @@ export function VaultPage() {
           </div>
         )}
       </main>
-      {(dialog === 'add' || (dialog === 'edit' && target && !target.deletedAt)) && (
+      {(dialog === 'add' || ((dialog === 'edit' || dialog === 'secret') && target && !target.deletedAt)) && (
         <AccountEditor
           key={dialogKey}
           open={dialogOpen}
-          account={dialog === 'edit' ? target : undefined}
+          account={dialog === 'add' ? undefined : target}
+          showSecret={dialog === 'secret'}
           folder={folder}
           onClose={close}
         />
@@ -622,8 +625,8 @@ export function VaultPage() {
           <div className="whitespace-pre-wrap wrap-anywhere select-text">{target.note}</div>
         </BaseModal>
       )}
-      {dialog === 'qr' && (
-        <ExportQRDialog key={dialogKey} open={dialogOpen} account={target ?? null} onOpenChange={close} />
+      {dialog === 'qr' && dialogOpen && target && !target.deletedAt && (
+        <ExportQRDialog key={dialogKey} account={target} onClose={close} />
       )}
       {dialog === 'delete' && (
         <DeleteAccountDialog key={dialogKey} open={dialogOpen} account={target ?? null} onOpenChange={close} />

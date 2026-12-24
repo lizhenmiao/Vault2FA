@@ -55,6 +55,18 @@ export async function prepareAccess(
   return { code, payload: { header, loginProof, recoveryProof } }
 }
 
+async function openWithMaster(header: Header, current: string) {
+  return openHeader(header, current).catch(() => {
+    throw Error('当前主密码无法解锁保险库，请核对后重试')
+  })
+}
+
+/** 仅在本机验证主密码，校验完成后立即清除临时数据密钥。 */
+export async function verifyMaster(header: Header, password: string) {
+  const key = await openWithMaster(header, password)
+  key.fill(0)
+}
+
 /** 修改主密码保留原恢复码，换发恢复码保留原主密码。 */
 export async function prepareChange(
   identity: Identity,
@@ -67,9 +79,7 @@ export async function prepareChange(
     if (next === current) throw Error('新主密码须与当前主密码不同')
   }
   const { header, revision } = snapshot
-  const key = await openHeader(header, current).catch(() => {
-    throw Error('当前主密码无法解锁保险库，请核对后重试')
-  })
+  const key = await openWithMaster(header, current)
   try {
     const proof = await accessProof(identity, current, 'login')
     const base = { email: identity.email, proof, revision }

@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { CheckMark } from '@/components/ui/Input'
 import { DropdownMenu, DropdownMenuItem } from '@/components/ui/DropdownMenu'
 import { useMemo, useRef, type MouseEvent } from 'react'
-import { Check, Copy, Ellipsis, Folder, NotebookText, Pencil, QrCode, Star, Trash2, Undo2 } from 'lucide-react'
+import { Check, Copy, Ellipsis, Eye, Folder, NotebookText, Pencil, QrCode, Star, Trash2, Undo2 } from 'lucide-react'
 import { generateTOTP, type Account } from '@/totp'
 import { ServiceIcon } from '@/components/ServiceIcon'
 
@@ -16,6 +16,7 @@ interface Props {
   toggle: () => void
   edit: () => void
   viewNote: () => void
+  viewSecret: () => void
   exportQR: () => void
   trash: () => void
   favorite: () => void
@@ -52,6 +53,7 @@ export function AccountRow({
   toggle,
   edit,
   viewNote,
+  viewSecret,
   exportQR,
   trash,
   favorite,
@@ -201,9 +203,13 @@ export function AccountRow({
                   查看备注
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => { nextDialog.current = viewSecret }}>
+                <Eye aria-hidden />
+                查看密钥
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { nextDialog.current = exportQR }}>
                 <QrCode aria-hidden />
-                导出二维码
+                显示二维码
               </DropdownMenuItem>
               <DropdownMenuItem destructive onSelect={() => { nextDialog.current = trash }}>
                 <Trash2 aria-hidden />

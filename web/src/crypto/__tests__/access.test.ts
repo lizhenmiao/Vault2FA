@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareSignIn } from '@/sync/access'
-import { accessProof, prepareChange, recoveryValue } from '../access'
+import { accessProof, prepareChange, recoveryValue, verifyMaster } from '../access'
 import { deriveLoginHash, deriveMasterKey } from '../derive'
 import { makeHeader, openHeader, encodeChanges, readBackup, type Header } from '../records'
 import { createAccountFromParsed } from '@/totp'
@@ -21,6 +21,17 @@ const account = createAccountFromParsed({
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('本机验证主密码不访问网络，不返回密钥，不接受恢复码或错误密码', async () => {
+  const { header, code } = await makeHeader(master)
+  const request = vi.fn()
+  vi.stubGlobal('fetch', request)
+  await expect(verifyMaster(header, master)).resolves.toBeUndefined()
+  for (const input of [code, 'wrong']) {
+    await expect(verifyMaster(header, input)).rejects.toThrow('当前主密码无法解锁保险库')
+  }
+  expect(request).not.toHaveBeenCalled()
+}, 15000)
 
 it('展示名变化后仍使用固定的账号认证协议', async () => {
   const salt = '["Vault2FA","synthetic-deployment","test@example.com","login"]'

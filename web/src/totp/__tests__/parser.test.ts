@@ -90,8 +90,19 @@ describe('Base32 密钥验证', () => {
 })
 
 describe('生成 otpauth URI', () => {
+  it('导出时规范化 Base32，并保留中文与特殊字符', () => {
+    const uri = generateOTPAuthURI({
+      issuer: '示例 & Test', label: 'a+b@example.com', secret: 'jbsw y3dp ehpk 3pxp',
+      algorithm: 'SHA512', digits: 8, period: 45,
+    })
+    expect(parseOTPAuthURI(uri)).toEqual({
+      issuer: '示例 & Test', label: 'a+b@example.com', secret: 'JBSWY3DPEHPK3PXP',
+      algorithm: 'SHA512', digits: 8, period: 45, type: 'totp',
+    })
+  })
+
   it('应该生成正确格式的 URI', () => {
-    const account = {
+    const account: Parameters<typeof generateOTPAuthURI>[0] = {
       issuer: 'GitHub',
       label: 'user@example.com',
       secret: 'JBSWY3DPEHPK3PXP',
@@ -112,7 +123,7 @@ describe('生成 otpauth URI', () => {
   })
 
   it('生成的 URI 应该能被解析回来', () => {
-    const account = {
+    const account: Parameters<typeof generateOTPAuthURI>[0] = {
       issuer: 'Test',
       label: 'test@test.com',
       secret: 'ABCDEFGHIJKLMNOP',

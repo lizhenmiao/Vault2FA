@@ -3,6 +3,7 @@
  * 浏览器不请求真实相机，不连接数据库或远程服务。
  */
 import { strict as assert } from 'node:assert'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import QRCode from 'qrcode'
@@ -20,7 +21,7 @@ try {
     serviceWorkers: 'block',
     viewport: { width: 390, height: 844 },
   })
-  page.setDefaultTimeout(7000)
+  page.setDefaultTimeout(15000)
   const user = { id: 'test-id', email: 'test@example.com', admin: true }
   const logoVersion = 'a'.repeat(64)
   const logoPath = '/api/brand-assets/google/' + logoVersion
@@ -43,7 +44,7 @@ try {
     const req = route.request()
     const path = new URL(req.url()).pathname
     const data = req.postDataJSON()
-    if (/JBSWY3DPEHPK3PXP|test-master-|test:ops|otpauth:/.test(req.postData() || '')) leaked = true
+    if (/JBSWY3DPEHPK3PXP|test-master-|synthetic-import-password|test:ops|otpauth:/.test(req.postData() || '')) leaked = true
     if (path === '/api/me') return route.fulfill({ status: 401, json: {} })
     if (path === '/api/brand-icons') {
       return route.fulfill({
@@ -274,6 +275,44 @@ try {
   await page.setViewportSize({ width: 390, height: 430 })
   const editor = page.getByRole('dialog', { name: '编辑账户' })
   await editor.waitFor()
+  const secret = editor.locator('input[name=secret]')
+  const verification = page.getByRole('dialog', { name: '验证主密码' })
+  const verify = async (password = 'test-master-password') => {
+    await verification.locator('input[name=master]').fill(password)
+    await verification.getByRole('button', { name: '验证', exact: true }).click()
+  }
+  const beforeReveal = writes
+  assert.equal(await secret.inputValue(), '')
+  await button('显示密钥')
+  await verify('test-master-incorrect')
+  await verification.getByRole('alert').waitFor()
+  assert.equal(await page.locator('input[name=secret]').inputValue(), '')
+  await verification.getByText('取消').click()
+  await button('显示密钥')
+  await verify()
+  await button('隐藏密钥')
+  assert.equal(await secret.getAttribute('type'), 'password')
+  await button('显示密钥')
+  assert.equal(await secret.getAttribute('type'), 'text')
+  assert.equal(await secret.inputValue(), 'JBSWY3DPEHPK3PXP')
+  // 使用内存替身，避免浏览器回归改写系统剪贴板。
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (s) => { window.copiedTestSecret = s === 'JBSWY3DPEHPK3PXP' } },
+    })
+  })
+  await button('复制密钥')
+  await editor.getByRole('status').waitFor()
+  assert.equal(await page.evaluate(() => window.copiedTestSecret), true)
+  await page.evaluate(() => { delete navigator.clipboard })
+  await button('取消')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(writes, beforeReveal)
+  await more.click()
+  await accountMenu.getByRole('menuitem', { name: '编辑账户' }).click()
+  await editor.waitFor()
+  assert.equal(await secret.inputValue(), '')
   const dimensions = await editor.evaluate((panel) => {
     const header = panel.querySelector('.modalHeader')
     const body = panel.querySelector('.modalBody')
@@ -312,6 +351,27 @@ try {
   await modal.waitFor({ state: 'hidden' })
   assert.equal(writes, beforeTrash)
 
+  await more.click()
+  await accountMenu.getByRole('menuitem', { name: '显示二维码' }).click()
+  await verification.waitFor()
+  assert.equal(await page.locator('canvas').count(), 0)
+  await verify()
+  const qr = page.getByRole('dialog', { name: '显示二维码' })
+  await qr.getByRole('button', { name: '下载图片', disabled: false }).waitFor()
+  const image = await qr.locator('canvas').evaluate((canvas) => canvas.toDataURL().split(',')[1])
+  await button('关闭')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('canvas').count(), 0)
+  await button('添加账户')
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'export.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64'),
+  })
+  await show('账户已存在')
+  await button('取消')
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(writes, beforeTrash)
+  console.log('已验证主密码错误与重试、密钥显隐和复制、保留密钥编辑、单条二维码回读')
+
   for (const issuer of ['Google', 'Work', 'Home']) {
     await page.locator('.account').filter({ hasText: issuer }).getByRole('button', { name: /更多操作/ }).click()
     await accountMenu.getByRole('menuitem', { name: '移入回收站' }).click()
@@ -348,6 +408,18 @@ try {
   assert.equal(leaked, false)
   console.log('已验证创建文件夹的加载、防重复提交和失败重试，以及回收站永久删除和清空')
   console.log('已验证文件夹批量移入、卡片收藏、下拉菜单键盘操作和弹窗固定操作栏')
+  // 此合成文件由 single 分支的 createVault 和 saveVaultData 生成，结构与服务器 vault.json 一致。
+  await go('导入备份')
+  await modal.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('./single-vault.json', import.meta.url)))
+  await fill('password', 'synthetic-import-password')
+  await button('解密并预览')
+  await modal.getByText('Example · demo@example.com').waitFor()
+  assert.equal(writes, beforeTrash + 5)
+  await button('确认导入')
+  await modal.waitFor({ state: 'hidden' })
+  await page.locator('.account').filter({ hasText: 'demo@example.com' }).waitFor()
+  assert.equal(writes, beforeTrash + 6)
+  console.log('已验证单用户加密文件在多用户版解密、预览和确认导入')
   await verifySettings(page)
   assert.equal(leaked, false)
 } finally {
