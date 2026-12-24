@@ -27,10 +27,11 @@ export async function loadVault(): Promise<EncryptedVault | null> {
  */
 export async function saveVault(vault: EncryptedVault): Promise<void> {
   try {
-    await setItem(VAULT_KEY, vault)
+    // 登录凭据只在解锁时派生，离线解密不需要缓存它。
+    await setItem(VAULT_KEY, { ...vault, loginHash: '' })
   } catch (error) {
     console.error('保存 vault 到 IndexedDB 失败:', error)
-    throw new Error('保存失败')
+    throw new Error('保存失败', { cause: error })
   }
 }
 
@@ -42,7 +43,7 @@ export async function deleteVault(): Promise<void> {
     await removeItem(VAULT_KEY)
   } catch (error) {
     console.error('删除 vault 失败:', error)
-    throw new Error('删除失败')
+    throw new Error('删除失败', { cause: error })
   }
 }
 

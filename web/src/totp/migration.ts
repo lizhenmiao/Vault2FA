@@ -112,20 +112,31 @@ export function parseGoogleMigrationURI(uri: string): ParsedOTPAuthURI[] {
 
     // 4. Protobuf 解码
     const PayloadType = getMigrationPayloadType()
-    const payload = PayloadType.decode(binaryData) as any
+    const payload = PayloadType.decode(binaryData)
+    if (!('otpParameters' in payload) || !Array.isArray(payload.otpParameters)) {
+      throw new Error('导出链接中没有账户数据')
+    }
 
-    if (!payload.otpParameters || payload.otpParameters.length === 0) {
+    if (payload.otpParameters.length === 0) {
       throw new Error('导出链接中没有账户数据')
     }
 
     // 5. 转换为标准格式
     const accounts: ParsedOTPAuthURI[] = []
 
-    for (const otp of payload.otpParameters) {
+    for (const otp of payload.otpParameters as unknown[]) {
+      if (!otp || typeof otp !== 'object' || !('type' in otp)) continue
       // 目前只支持 TOTP
       if (otp.type !== 2) {
-        console.warn('跳过非 TOTP 账户:', otp.name)
         continue
+      }
+
+      if (!('secret' in otp) || !(otp.secret instanceof Uint8Array) ||
+          !('name' in otp) || typeof otp.name !== 'string' ||
+          !('issuer' in otp) || typeof otp.issuer !== 'string' ||
+          !('algorithm' in otp) || typeof otp.algorithm !== 'number' ||
+          !('digits' in otp) || typeof otp.digits !== 'number') {
+        throw new Error('二维码中的账户信息不完整')
       }
 
       // 解析 name 字段 (格式可能是 "issuer:label" 或 "label")
@@ -175,10 +186,11 @@ export function parseGoogleMigrationURI(uri: string): ParsedOTPAuthURI[] {
 
     return accounts
   } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`解析 Google Authenticator 导出失败: ${error.message}`)
-    }
-    throw new Error('解析 Google Authenticator 导出失败: 未知错误')
+    if (error instanceof Error && [
+      '不是有效的 Google Authenticator 导出链接', '导出链接中没有数据',
+      '导出链接中没有账户数据', '没有找到可导入的 TOTP 账户', '二维码中的账户信息不完整',
+    ].includes(error.message)) throw error
+    throw new Error('解析 Google Authenticator 导出失败', { cause: error })
   }
 }
 

@@ -88,7 +88,7 @@ export async function decrypt(
     )
 
     return new Uint8Array(plaintext)
-  } catch (error) {
+  } catch {
     throw new Error('解密失败：密钥错误或数据已被篡改')
   }
 }

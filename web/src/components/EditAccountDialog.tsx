@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { Eye, EyeOff, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/Label'
@@ -16,7 +17,7 @@ import type { Account } from '@/totp/types'
 interface EditAccountDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  account: Account | null
+  account: Account
 }
 
 export function EditAccountDialog({
@@ -25,33 +26,27 @@ export function EditAccountDialog({
   account,
 }: EditAccountDialogProps) {
   const { updateAccount } = useVault()
-  const [issuer, setIssuer] = useState('')
-  const [label, setLabel] = useState('')
-  const [secret, setSecret] = useState('')
+  const [issuer, setIssuer] = useState(account.issuer)
+  const [label, setLabel] = useState(account.label)
+  const [secret, setSecret] = useState(account.secret)
+  const [visible, setVisible] = useState(false)
+  const [feedback, setFeedback] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // 当 account 变化时，更新表单
-  useEffect(() => {
-    if (account) {
-      setIssuer(account.issuer)
-      setLabel(account.label)
-      setSecret(account.secret)
+  async function copySecret() {
+    try {
+      await navigator.clipboard.writeText(secret)
+      setFeedback('已复制，请注意剪贴板安全')
+    } catch {
+      setFeedback('复制失败，请检查剪贴板权限')
     }
-  }, [account])
-
-  const resetForm = () => {
-    setError('')
   }
 
-  const handleClose = () => {
-    resetForm()
-    onOpenChange(false)
-  }
+  const handleClose = () => onOpenChange(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!account) return
 
     setError('')
     setIsLoading(true)
@@ -80,7 +75,6 @@ export function EditAccountDialog({
     }
   }
 
-  if (!account) return null
 
   return (
     <BaseModal open={open} onClose={handleClose}>
@@ -120,14 +114,27 @@ export function EditAccountDialog({
             <Label htmlFor="edit-secret">
               密钥 <span className="text-destructive">*</span>
             </Label>
-            <Input
-              id="edit-secret"
-              placeholder="JBSWY3DPEHPK3PXP"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              disabled={isLoading}
-              className="font-mono"
-            />
+            <div className="relative">
+              <Input
+                id="edit-secret" type={visible ? 'text' : 'password'}
+                autoComplete="off" spellCheck={false} value={secret}
+                onChange={(event) => { setSecret(event.target.value); setFeedback('') }}
+                disabled={isLoading}
+                className="font-mono pr-20"
+              />
+              <div className="absolute right-0 top-0 flex">
+                {visible && (
+                  <Button type="button" size="icon" variant="ghost" aria-label="复制密钥"
+                    disabled={!secret} onClick={copySecret}><Copy /></Button>
+                )}
+                <Button type="button" size="icon" variant="ghost"
+                  aria-label={visible ? '隐藏密钥' : '显示密钥'}
+                  onClick={() => { setVisible(!visible); setFeedback('') }}>
+                  {visible ? <EyeOff /> : <Eye />}
+                </Button>
+              </div>
+            </div>
+            {feedback && <small role="status">{feedback}</small>}
           </div>
         </div>
 

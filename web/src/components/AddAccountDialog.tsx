@@ -9,7 +9,8 @@ import {
   BaseModalDescription,
   BaseModalFooter,
 } from '@/components/ui/BaseModal'
-import { ToastNotification, useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
+import { ToastNotification } from '@/components/ui/Toast'
 import { QRScannerFullscreen } from './QRScannerFullscreen'
 import { ImportProgressDialog } from './ImportProgressDialog'
 import { useVault } from '@/hooks/useVault'
@@ -70,19 +71,13 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
       setIsLoading(true)
 
       const trimmedUri = data.trim()
-      console.log('[扫码] 原始数据:', data)
-      console.log('[扫码] 裁剪后数据:', trimmedUri)
 
       // 只检查活跃账户（排除已删除）
       const activeAccounts = filterActiveAccounts(accounts)
-      console.log('[扫码] 活跃账户数:', activeAccounts.length, '总账户数:', accounts.length)
 
       // 检测是否为 Google Authenticator 批量导出
       if (isGoogleMigrationURI(trimmedUri)) {
-        console.log('[扫码] 检测到 Google 批量导出 URI')
         const parsedAccounts = parseGoogleMigrationURI(trimmedUri)
-        console.log('[扫码] 解析到账户数量:', parsedAccounts.length)
-        console.log('[扫码] 解析结果:', parsedAccounts)
 
         // 关闭扫码界面和添加对话框
         setScannerOpen(false)
@@ -104,9 +99,7 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
         // 批量处理所有账户（先收集，不立即同步）
         for (let i = 0; i < parsedAccounts.length; i++) {
           const parsed = parsedAccounts[i]
-          console.log('[扫码] 处理账户:', parsed)
           const account = createAccountFromParsed(parsed)
-          console.log('[扫码] 创建账户对象:', account)
 
           // 更新进度
           setImportProgress({
@@ -117,7 +110,6 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
 
           // 检查重复（只检查活跃账户）
           const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-          console.log('[扫码] 是否重复:', isDuplicate, 'secret:', account.secret)
 
           if (isDuplicate) {
             skippedCount++
@@ -131,12 +123,10 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
 
         // 统一添加所有账户（只同步一次）
         if (accountsToAdd.length > 0) {
-          console.log('[扫码] 批量添加账户:', accountsToAdd.length)
           await addAccountsBatch(accountsToAdd)
         }
 
         setImportProgress(null)
-        console.log('[扫码] 批量添加完成, 成功:', accountsToAdd.length, '跳过:', skippedCount)
 
         // 成功提示
         if (accountsToAdd.length > 0 && skippedCount > 0) {
@@ -151,16 +141,12 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
       }
 
       // 标准单账户 URI
-      console.log('[扫码] 检测到标准单账户 URI')
       const parsed = parseOTPAuthURI(trimmedUri)
-      console.log('[扫码] 解析结果:', parsed)
 
       const account = createAccountFromParsed(parsed)
-      console.log('[扫码] 创建账户对象:', account)
 
       // 检查重复（只检查活跃账户）
       const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-      console.log('[扫码] 是否重复:', isDuplicate, 'secret:', account.secret)
 
       if (isDuplicate) {
         showToast({ type: 'warning', message: '该账户已存在，跳过添加' })
@@ -169,11 +155,9 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
       }
 
       await addAccount(account)
-      console.log('[扫码] 添加成功')
       showToast({ type: 'success', message: '添加成功' })
       handleClose()
     } catch (error) {
-      console.error('[扫码] 错误:', error)
       showToast({ type: 'error', message: error instanceof Error ? error.message : '扫码添加失败' })
     } finally {
       setIsLoading(false)
@@ -188,24 +172,18 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
     try {
       // 只检查活跃账户（排除已删除）
       const activeAccounts = filterActiveAccounts(accounts)
-      console.log('[手动输入] 活跃账户数:', activeAccounts.length, '总账户数:', accounts.length)
 
       if (mode === 'uri') {
         // 从 URI 解析
-        console.log('[手动输入-URI] 开始处理')
         if (!uri.trim()) {
           throw new Error('请输入 otpauth URI')
         }
 
         const trimmedUri = uri.trim()
-        console.log('[手动输入-URI] URI:', trimmedUri)
 
         // 检测是否为 Google Authenticator 批量导出
         if (isGoogleMigrationURI(trimmedUri)) {
-          console.log('[手动输入-URI] 检测到 Google 批量导出')
           const parsedAccounts = parseGoogleMigrationURI(trimmedUri)
-          console.log('[手动输入-URI] 解析到账户数量:', parsedAccounts.length)
-          console.log('[手动输入-URI] 解析结果:', parsedAccounts)
 
           // 先关闭当前对话框，避免遮挡进度弹窗
           onOpenChange(false)
@@ -227,7 +205,6 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
           for (let i = 0; i < parsedAccounts.length; i++) {
             const parsed = parsedAccounts[i]
             const account = createAccountFromParsed(parsed)
-            console.log('[手动输入-URI] 处理账户:', account)
 
             // 更新进度
             setImportProgress({
@@ -238,7 +215,6 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
 
             // 检查重复（只检查活跃账户）
             const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-            console.log('[手动输入-URI] 是否重复:', isDuplicate, 'secret:', account.secret)
 
             if (isDuplicate) {
               skippedCount++
@@ -252,12 +228,10 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
 
           // 统一添加所有账户（只同步一次）
           if (accountsToAdd.length > 0) {
-            console.log('[手动输入-URI] 批量添加账户:', accountsToAdd.length)
             await addAccountsBatch(accountsToAdd)
           }
 
           setImportProgress(null)
-          console.log('[手动输入-URI] 批量完成, 成功:', accountsToAdd.length, '跳过:', skippedCount)
 
           // 成功提示
           if (accountsToAdd.length > 0 && skippedCount > 0) {
@@ -272,17 +246,12 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
         }
 
         // 标准单账户 URI
-        console.log('[手动输入-URI] 标准单账户 URI')
         const parsed = parseOTPAuthURI(trimmedUri)
-        console.log('[手动输入-URI] 解析结果:', parsed)
 
         const account = createAccountFromParsed(parsed)
-        console.log('[手动输入-URI] 创建账户:', account)
 
         // 检查重复（只检查活跃账户）
         const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-        console.log('[手动输入-URI] 是否重复:', isDuplicate, 'secret:', account.secret)
-        console.log('[手动输入-URI] 活跃账户 secrets:', activeAccounts.map(a => ({ id: a.id, issuer: a.issuer, secret: a.secret })))
 
         if (isDuplicate) {
           showToast({ type: 'warning', message: '该账户已存在，跳过添加' })
@@ -291,19 +260,15 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
         }
 
         await addAccount(account)
-        console.log('[手动输入-URI] 添加成功')
         showToast({ type: 'success', message: '添加成功' })
       } else {
         // 手动输入
-        console.log('[手动输入-表单] 开始处理')
-        console.log('[手动输入-表单] issuer:', issuer, 'label:', label, 'secret:', secret)
 
         if (!issuer.trim() || !secret.trim()) {
           throw new Error('发行方和密钥为必填项')
         }
 
         const cleanSecret = secret.trim().toUpperCase().replace(/\s+/g, '')
-        console.log('[手动输入-表单] 清理后 secret:', cleanSecret)
 
         if (!isValidBase32Secret(cleanSecret)) {
           throw new Error('密钥格式错误（需要 Base32 编码，至少 16 个字符）')
@@ -323,12 +288,8 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
           deletedAt: null,
         }
 
-        console.log('[手动输入-表单] 创建账户:', account)
-
         // 检查重复（只检查活跃账户）
         const isDuplicate = activeAccounts.some(a => a.secret === account.secret)
-        console.log('[手动输入-表单] 是否重复:', isDuplicate, 'secret:', account.secret)
-        console.log('[手动输入-表单] 活跃账户 secrets:', activeAccounts.map(a => ({ id: a.id, issuer: a.issuer, secret: a.secret })))
 
         if (isDuplicate) {
           showToast({ type: 'warning', message: '该账户已存在，跳过添加' })
@@ -337,13 +298,11 @@ export function AddAccountDialog({ open, onOpenChange }: AddAccountDialogProps) 
         }
 
         await addAccount(account)
-        console.log('[手动输入-表单] 添加成功')
         showToast({ type: 'success', message: '添加成功' })
       }
 
       handleClose()
     } catch (error) {
-      console.error('[手动输入] 错误:', error)
       showToast({ type: 'error', message: error instanceof Error ? error.message : '添加失败' })
     } finally {
       setIsLoading(false)

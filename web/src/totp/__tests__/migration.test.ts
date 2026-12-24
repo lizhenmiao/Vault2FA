@@ -55,13 +55,6 @@ function buildMigrationURI(params: OtpParam[]): string {
 
   const buffer = PayloadType.encode(message).finish()
 
-  // 调试：验证编码是否成功
-  const decoded = PayloadType.decode(buffer) as any
-  if (!decoded.otpParameters || decoded.otpParameters.length === 0) {
-    console.error('编码后立即解码失败，payload:', decoded)
-    throw new Error('测试辅助函数编码失败')
-  }
-
   // 正确的二进制到 Base64：逐字节转换避免高位字节问题
   let binary = ''
   for (let i = 0; i < buffer.length; i++) {

@@ -16,11 +16,3 @@ export {
   getLockTimeoutMinutes,
   setLockTimeoutMinutes,
 } from './local'
-
-// 会话密钥（sessionStorage，无感刷新用）
-export type { SessionSnapshot } from './session'
-export {
-  saveSessionSnapshot,
-  takeSessionSnapshot,
-  clearSessionSnapshot,
-} from './session'

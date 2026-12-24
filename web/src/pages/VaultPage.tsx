@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from '@/components/ui/Card'
 import { AddAccountDialog } from '@/components/AddAccountDialog'
+import { VerifyPasswordDialog } from '@/components/VerifyPasswordDialog'
 import { EditAccountDialog } from '@/components/EditAccountDialog'
 import { DeleteAccountDialog } from '@/components/DeleteAccountDialog'
 import { ExportQRDialog } from '@/components/ExportQRDialog'
@@ -43,9 +44,8 @@ export function VaultPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const [addDialogOpen, setAddDialogOpen] = useState(false)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
+  const [action, setAction] = useState<'edit' | 'qr'>()
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [exportQRDialogOpen, setExportQRDialogOpen] = useState(false)
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null)
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
 
@@ -92,7 +92,7 @@ export function VaultPage() {
 
   const handleEdit = (account: Account) => {
     setSelectedAccount(account)
-    setEditDialogOpen(true)
+    setAction('edit')
     setMenuOpenId(null)
   }
 
@@ -104,7 +104,7 @@ export function VaultPage() {
 
   const handleExportQR = (account: Account) => {
     setSelectedAccount(account)
-    setExportQRDialogOpen(true)
+    setAction('qr')
     setMenuOpenId(null)
   }
 
@@ -248,22 +248,20 @@ export function VaultPage() {
       </main>
 
       <AddAccountDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} />
-      <EditAccountDialog
-        open={editDialogOpen}
-        onOpenChange={setEditDialogOpen}
-        account={selectedAccount}
-      />
+      {action && selectedAccount && (
+        <VerifyPasswordDialog onClose={() => setAction(undefined)}>
+          {action === 'edit' ? (
+            <EditAccountDialog open onOpenChange={() => setAction(undefined)} account={selectedAccount} />
+          ) : (
+            <ExportQRDialog open onOpenChange={() => setAction(undefined)} account={selectedAccount} />
+          )}
+        </VerifyPasswordDialog>
+      )}
       <DeleteAccountDialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
         account={selectedAccount}
       />
-      <ExportQRDialog
-        open={exportQRDialogOpen}
-        onOpenChange={setExportQRDialogOpen}
-        account={selectedAccount}
-      />
-
       {menuOpenId && (
         <div className="fixed inset-0 z-0" onClick={() => setMenuOpenId(null)} />
       )}

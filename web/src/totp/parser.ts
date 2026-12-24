@@ -43,11 +43,8 @@ export function parseOTPAuthURI(uri: string): ParsedOTPAuthURI {
       period,
       type: 'totp',
     }
-  } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`解析 otpauth URI 失败: ${error.message}`)
-    }
-    throw new Error('解析 otpauth URI 失败: 未知错误')
+  } catch {
+    throw new Error('解析 otpauth URI 失败，请检查验证器链接')
   }
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import type { EncryptedVault, VaultData } from '@/crypto/types'
 import type { Account } from '@/totp/types'
 import {
@@ -11,13 +11,8 @@ import {
   DEFAULT_KDF_CONFIG,
   encrypt,
 } from '@/crypto'
-import { base64Encode, base64Decode } from '@/crypto'
+import { base64Encode } from '@/crypto'
 import { loadVault, saveVault, deleteVault, getCachedUsername, setCachedUsername, clearCachedUsername } from '@/storage'
-import {
-  saveSessionSnapshot,
-  takeSessionSnapshot,
-  clearSessionSnapshot,
-} from '@/storage/session'
 import { pullVault, pushVault, fetchVaultExists, mergeVaultData } from '@/sync'
 import type { SyncStatus } from '@/sync/types'
 
@@ -47,6 +42,8 @@ interface VaultContextType {
   lock: () => void // 锁定（清内存，保留缓存+本地vault）
   logout: () => void // 退出（全清）
 
+  verifyPassword: (password: string) => Promise<void>
+
   // 账户操作
   addAccount: (account: Account) => Promise<void>
   addAccountsBatch: (accounts: Account[]) => Promise<void>
@@ -58,13 +55,9 @@ interface VaultContextType {
   refreshVault: () => Promise<void>
 }
 
-const VaultContext = createContext<VaultContextType | undefined>(undefined)
+export const VaultContext = createContext<VaultContextType | undefined>(undefined)
 
-interface VaultProviderProps {
-  children: ReactNode
-}
-
-export function VaultProvider({ children }: VaultProviderProps) {
+export function useVaultState() {
   const [isUnlocked, setIsUnlocked] = useState(false)
   const [hasVault, setHasVault] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -84,13 +77,14 @@ export function VaultProvider({ children }: VaultProviderProps) {
   })
 
   /**
-   * 初始化：检查后端是否有 vault，判断 hasVault；尝试从 sessionStorage 恢复会话
+   * 初始化：检查后端是否有 vault，判断 hasVault
    */
   useEffect(() => {
     const init = async () => {
       setIsLoading(true)
       try {
-        // 0. 检查是否有待确认的恢复码（刷新后自动设置 hasVault）
+        sessionStorage.removeItem('2fa-session-key')
+        // 检查是否有待确认的恢复码（刷新后自动设置 hasVault）
         const pending = localStorage.getItem('vault_pending_recovery')
         if (pending) {
           // 有待确认的恢复码，说明已创建保险库
@@ -99,33 +93,6 @@ export function VaultProvider({ children }: VaultProviderProps) {
           return // 跳转到 UnlockPage，由 UnlockPage 显示恢复码弹窗
         }
 
-        // 1. 尝试从 sessionStorage 恢复会话（刷新后无感恢复）
-        const snapshot = takeSessionSnapshot() // 读取后立即清除
-        if (snapshot) {
-          try {
-            const localVault = await loadVault()
-            if (localVault) {
-              const kek = base64Decode(snapshot.encryptionKey)
-              const data = await unlockWithEncryptionKey(localVault, kek)
-
-              // 恢复成功，设置状态
-              setUsername(snapshot.username)
-              setEncryptionKey(kek)
-              setLoginHash(snapshot.loginHash)
-              setEncryptedVault(localVault)
-              setAccounts(data.accounts)
-              setIsUnlocked(true)
-              setHasVault(true)
-              setIsLoading(false)
-              return // 恢复成功，无需继续初始化
-            }
-          } catch (error) {
-            console.warn('会话恢复失败:', error)
-            // 恢复失败，继续正常初始化流程
-          }
-        }
-
-        // 2. 正常初始化：检查 vault 是否存在
         // 调用公开接口 /api/vault/exists（单用户模式，不需要 username）
         const result = await fetchVaultExists()
 
@@ -218,19 +185,17 @@ export function VaultProvider({ children }: VaultProviderProps) {
     )
 
     let vault: EncryptedVault | null = null
-    let vaultVersion: string | null = null
 
     // 2. 尝试从后端拉取（用 loginHash 鉴权）
     try {
       const remote = await pullVault(derivedLoginHash)
       if (remote) {
         vault = remote.vault
-        vaultVersion = remote.version
         // 更新本地缓存
         await saveVault(vault)
         setSyncStatus({
           lastSyncAt: new Date().toISOString(),
-          lastVersion: vaultVersion,
+          lastVersion: remote.version,
           isSyncing: false,
           error: null,
         })
@@ -283,7 +248,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
     }
 
     // 2. 先用本地 vault 验证密码（快速失败）
-    let localVault = await loadVault()
+    const localVault = await loadVault()
     if (!localVault) {
       throw new Error('未找到本地保险库数据')
     }
@@ -409,7 +374,6 @@ export function VaultProvider({ children }: VaultProviderProps) {
    * 锁定（清内存敏感数据，保留用户名缓存 + 本地 vault）
    */
   const lock = useCallback(() => {
-    clearSessionSnapshot() // 清会话密钥
     setIsUnlocked(false)
     setUsername(null)
     setEncryptionKey(null)
@@ -424,7 +388,6 @@ export function VaultProvider({ children }: VaultProviderProps) {
    * 退出（清内存 + 清用户名缓存 + 清本地 vault，后端不动）
    */
   const logout = useCallback(async () => {
-    clearSessionSnapshot() // 清会话密钥
     setIsUnlocked(false)
     setUsername(null)
     setEncryptionKey(null)
@@ -619,24 +582,15 @@ export function VaultProvider({ children }: VaultProviderProps) {
     }
   }, [loginHash, encryptionKey])
 
-  // 解锁状态下，刷新前将内存密钥临时存入 sessionStorage（支持无感恢复）
-  useEffect(() => {
-    if (!isUnlocked || !username || !encryptionKey || !loginHash) return
-
-    const handleBeforeUnload = () => {
-      // 刷新前存密钥（几秒后恢复时立即清除）
-      saveSessionSnapshot({
-        username,
-        encryptionKey: base64Encode(encryptionKey),
-        loginHash,
-      })
-    }
-
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [isUnlocked, username, encryptionKey, loginHash])
+  /** 仅本机验证，验证用的临时密钥不留在会话中。 */
+  async function verifyPassword(password: string) {
+    if (!isUnlocked || !encryptedVault) throw Error('请先解锁')
+    const { encryptionKey } = await unlockWithPassword(encryptedVault, password)
+    encryptionKey.fill(0)
+  }
 
   const value: VaultContextType = {
+    verifyPassword,
     isUnlocked,
     hasVault,
     accounts,
@@ -657,7 +611,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
     refreshVault,
   }
 
-  return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>
+  return value
 }
 
 export function useVault() {

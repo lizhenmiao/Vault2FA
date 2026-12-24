@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -34,24 +34,17 @@ export function UnlockPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // 恢复码弹窗状态
-  const [showRecoveryDialog, setShowRecoveryDialog] = useState(false)
-  const [recoveryCode, setRecoveryCode] = useState('')
-
-  // 检测 localStorage 中的待确认恢复码
-  useEffect(() => {
+  // 只读取用户尚未确认的恢复码，确认后清除。
+  const [recoveryCode, setRecoveryCode] = useState(() => {
     const pending = localStorage.getItem('vault_pending_recovery')
-    if (pending) {
-      try {
-        const { recoveryCode } = JSON.parse(pending)
-        setRecoveryCode(recoveryCode)
-        setShowRecoveryDialog(true)
-      } catch (error) {
-        console.error('解析待确认恢复码失败:', error)
-        localStorage.removeItem('vault_pending_recovery')
-      }
+    if (!pending) return ''
+    try {
+      const { recoveryCode } = JSON.parse(pending)
+      return typeof recoveryCode === 'string' ? recoveryCode : ''
+    } catch {
+      return ''
     }
-  }, [])
+  })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -79,12 +72,11 @@ export function UnlockPage() {
     }
   }
 
-  // 复制恢复码
   // 确认恢复码
   const handleRecoveryConfirm = () => {
     // 清除 localStorage 标记
     localStorage.removeItem('vault_pending_recovery')
-    setShowRecoveryDialog(false)
+    setRecoveryCode('')
     // 继续正常登录流程
   }
 
@@ -181,7 +173,7 @@ export function UnlockPage() {
 
     {/* 恢复码提醒弹窗 */}
     <RecoveryCodeDialog
-      open={showRecoveryDialog}
+      open={Boolean(recoveryCode)}
       recoveryCode={recoveryCode}
       onConfirm={handleRecoveryConfirm}
       confirmButtonText="复制并继续登录"

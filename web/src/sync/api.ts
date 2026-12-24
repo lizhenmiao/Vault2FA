@@ -91,7 +91,7 @@ export async function pushVault(
         'Authorization': `Bearer ${loginHash}`,
       },
       body: JSON.stringify({
-        vault,  // 直接发送对象，不要 JSON.stringify
+        vault: { ...vault, loginHash },
         version: expectedVersion,  // 字段名改为 version
       }),
     })

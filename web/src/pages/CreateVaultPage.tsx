@@ -47,18 +47,9 @@ export function CreateVaultPage() {
     setIsLoading(true)
 
     try {
-      console.log('开始创建保险库...')
       const result = await createNewVault(username.trim(), password)
-      console.log('保险库创建成功，恢复码:', result.recoveryCode ? '已生成' : '未生成')
 
       if (result.recoveryCode) {
-        // 存恢复码到 localStorage（直到用户确认）
-        localStorage.setItem('vault_pending_recovery', JSON.stringify({
-          recoveryCode: result.recoveryCode,
-          username: username.trim(),
-          createdAt: Date.now()
-        }))
-
         // 显示恢复码弹窗，保存 completeSetup 函数
         setRecoveryCode(result.recoveryCode)
         setCompleteSetup(() => result.completeSetup)
@@ -75,9 +66,6 @@ export function CreateVaultPage() {
   }
 
   const handleRecoveryConfirm = () => {
-    // 清除 localStorage 标记（用户已确认）
-    localStorage.removeItem('vault_pending_recovery')
-
     // 完成设置：设置 isUnlocked 和 hasVault
     completeSetup?.()
     setShowRecoveryDialog(false)

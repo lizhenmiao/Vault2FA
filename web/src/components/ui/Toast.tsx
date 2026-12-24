@@ -2,14 +2,8 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, XCircle, AlertCircle, X } from 'lucide-react'
 import { cn } from '@/utils/cn'
 
-export type ToastType = 'success' | 'error' | 'warning' | 'info'
-
-interface Toast {
-  id: string
-  type: ToastType
-  message: string
-  duration?: number
-}
+import type { Toast } from '@/hooks/useToast'
+import { Button } from './Button'
 
 interface ToastNotificationProps {
   toast: Toast | null
@@ -38,22 +32,18 @@ const colors = {
  * - 自动消失（可配置时长）
  */
 export function ToastNotification({ toast, onClose }: ToastNotificationProps) {
-  const [visible, setVisible] = useState(false)
-
-  useEffect(() => {
-    if (toast) {
-      setVisible(true)
-      const timer = setTimeout(() => {
-        setVisible(false)
-        setTimeout(onClose, 300) // 等动画结束
-      }, toast.duration || 3000)
-      return () => clearTimeout(timer)
-    } else {
-      setVisible(false)
-    }
-  }, [toast, onClose])
-
   if (!toast) return null
+  return <Notice key={toast.id} toast={toast} onClose={onClose} />
+}
+
+function Notice({ toast, onClose }: { toast: Toast; onClose: () => void }) {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const timer = visible
+      ? setTimeout(() => setVisible(false), toast.duration || 3000)
+      : setTimeout(onClose, 300)
+    return () => clearTimeout(timer)
+  }, [toast, onClose, visible])
 
   const Icon = icons[toast.type]
 
@@ -67,39 +57,12 @@ export function ToastNotification({ toast, onClose }: ToastNotificationProps) {
     >
       <Icon className="h-5 w-5 flex-shrink-0" />
       <p className="text-sm font-medium flex-1">{toast.message}</p>
-      <button
-        onClick={() => {
-          setVisible(false)
-          setTimeout(onClose, 300)
-        }}
+      <Button type="button" variant="ghost" size="icon" aria-label="关闭提示"
+        onClick={() => setVisible(false)}
         className="flex-shrink-0 opacity-70 hover:opacity-100 transition-opacity"
       >
         <X className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   )
-}
-
-/**
- * Toast 管理 Hook
- *
- * 用法：
- * const { toast, showToast, hideToast } = useToast()
- * showToast({ type: 'success', message: '添加成功' })
- */
-export function useToast() {
-  const [toast, setToast] = useState<Toast | null>(null)
-
-  const showToast = (params: Omit<Toast, 'id'>) => {
-    setToast({
-      ...params,
-      id: Date.now().toString(),
-    })
-  }
-
-  const hideToast = () => {
-    setToast(null)
-  }
-
-  return { toast, showToast, hideToast }
 }

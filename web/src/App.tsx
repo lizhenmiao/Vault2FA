@@ -1,23 +1,13 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { VaultProvider, useVault } from '@/hooks/useVault'
+import { VaultContext, useVault, useVaultState } from '@/hooks/useVault'
 import { CreateVaultPage } from '@/pages/CreateVaultPage'
 import { UnlockPage } from '@/pages/UnlockPage'
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
 import { VaultPage } from '@/pages/VaultPage'
 import { SettingsPage } from '@/pages/SettingsPage'
-import { useEffect, useState } from 'react'
 
 function CryptoCheck({ children }: { children: React.ReactNode }) {
-  const [isSupported, setIsSupported] = useState(true)
-
-  useEffect(() => {
-    // 检查 crypto.subtle 是否可用
-    if (!window.crypto || !window.crypto.subtle) {
-      setIsSupported(false)
-    }
-  }, [])
-
-  if (!isSupported) {
+  if (!window.crypto?.subtle) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="max-w-md text-center space-y-4">
@@ -36,6 +26,11 @@ function CryptoCheck({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>
+}
+
+function VaultProvider({ children }: { children: React.ReactNode }) {
+  const value = useVaultState()
+  return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>
 }
 
 function AppRoutes() {
