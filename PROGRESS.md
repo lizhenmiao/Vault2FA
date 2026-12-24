@@ -1,5 +1,7 @@
 # Vault2FA 发布记录
 
+2026-12-24 12:51 ✅ 已完成 master 分支的 latest 镜像构建配置及使用说明。分支推送只验证构建，手动发布需勾选 publish。工作流和 Compose 的分支、上下文、镜像标签已静态核对，未发布镜像。
+
 2026-12-24 09:45 ✅ 已完成编辑密钥显隐与复制、单条二维码本机验证和单用户文件导入回归。使用合成数据验证错误密码、重新打开、编辑后扫码回读以及 single 分支加密文件的预览和导入，未访问线上数据。
 
 2026-12-22 18:07 ✅ 已发布多用户镜像 `latest`（提交 `17aa81b`）。[CI](https://github.com/lizhenmiao/Vault2FA/actions/runs/51028979189) 含独立 PostgreSQL 测试，全部通过。[双架构构建](https://github.com/lizhenmiao/Vault2FA/actions/runs/51029325929) 的摘要与 GHCR 一致。远程仅有 `latest` 和 `single`，均支持 Linux AMD64、ARM64，单用户镜像摘要未变。
