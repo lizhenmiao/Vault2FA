@@ -27,8 +27,10 @@ export function QRScannerFullscreen({ open, onClose, onScan }: QRScannerFullscre
   // 用 ref 存最新回调，避免回调变化触发 useEffect 重启摄像头
   const onScanRef = useRef(onScan)
   const onCloseRef = useRef(onClose)
-  onScanRef.current = onScan
-  onCloseRef.current = onClose
+  useEffect(() => {
+    onScanRef.current = onScan
+    onCloseRef.current = onClose
+  }, [onScan, onClose])
 
   useEffect(() => {
     if (!open) {
