@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -60,9 +59,6 @@ type gitUpdateResponse struct {
 // NewGitProvider 创建 Git 存储提供者
 func NewGitProvider(apiURL, token, repo string) (*GitProvider, error) {
 	logger.Info("[Git] 初始化 Git 存储提供者")
-	logger.Info("[Git] API URL: %s", apiURL)
-	logger.Info("[Git] Repo: %s", repo)
-	logger.Info("[Git] Token: %s...", token[:min(10, len(token))])
 
 	return &GitProvider{
 		apiURL:    strings.TrimSuffix(apiURL, "/"),
@@ -77,11 +73,9 @@ func NewGitProvider(apiURL, token, repo string) (*GitProvider, error) {
 func (p *GitProvider) Exists() (bool, error) {
 	url := fmt.Sprintf("%s/repos/%s/contents/%s", p.apiURL, p.repo, p.vaultFile)
 
-	logger.Info("[Git] 检查 vault 是否存在: %s", url)
-
 	req, err := http.NewRequest("GET", url, nil)  // 改为 GET
 	if err != nil {
-		logger.Error("[Git] 创建请求失败: %v", err)
+		logger.Error("[Git] 创建请求失败")
 		return false, fmt.Errorf("创建 HTTP 请求失败: %w", err)
 	}
 
@@ -89,12 +83,9 @@ func (p *GitProvider) Exists() (bool, error) {
 	req.Header.Set("Authorization", "token "+p.token)
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
 
-	// 日志中只显示 token 前缀
-	logger.Info("[Git] Authorization: token %s...", p.token[:min(10, len(p.token))])
-
 	resp, err := p.client.Do(req)
 	if err != nil {
-		logger.Error("[Git] 请求失败: %v", err)
+		logger.Error("[Git] 请求失败")
 		return false, nil // 网络错误视为不存在
 	}
 	defer resp.Body.Close()
@@ -110,12 +101,9 @@ func (p *GitProvider) Exists() (bool, error) {
 func (p *GitProvider) Get(username, loginHash string) (*types.VaultResponse, error) {
 	url := fmt.Sprintf("%s/repos/%s/contents/%s", p.apiURL, p.repo, p.vaultFile)
 
-	logger.Info("[Git] GET vault: %s", url)
-	logger.Info("[Git] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
-
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		logger.Error("[Git] 创建请求失败: %v", err)
+		logger.Error("[Git] 创建请求失败")
 		return nil, fmt.Errorf("创建 HTTP 请求失败: %w", err)
 	}
 
@@ -125,7 +113,7 @@ func (p *GitProvider) Get(username, loginHash string) (*types.VaultResponse, err
 	logger.Info("[Git] 发送 GET 请求...")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		logger.Error("[Git] HTTP 请求失败: %v", err)
+		logger.Error("[Git] HTTP 请求失败")
 		return nil, fmt.Errorf("HTTP 请求失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -138,14 +126,13 @@ func (p *GitProvider) Get(username, loginHash string) (*types.VaultResponse, err
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		logger.Error("[Git] API 错误: %d %s", resp.StatusCode, string(body))
-		return nil, fmt.Errorf("Git API 请求失败: %d %s", resp.StatusCode, string(body))
+		logger.Error("[Git] API 错误: %d", resp.StatusCode)
+		return nil, fmt.Errorf("Git API 请求失败: %d", resp.StatusCode)
 	}
 
 	var fileResp gitFileResponse
 	if err := json.NewDecoder(resp.Body).Decode(&fileResp); err != nil {
-		logger.Error("[Git] 解析 JSON 失败: %v", err)
+		logger.Error("[Git] 解析 JSON 失败")
 		return nil, fmt.Errorf("解析 JSON 响应失败: %w", err)
 	}
 
@@ -154,7 +141,7 @@ func (p *GitProvider) Get(username, loginHash string) (*types.VaultResponse, err
 	// 解码 Base64 内容
 	content, err := base64.StdEncoding.DecodeString(fileResp.Content)
 	if err != nil {
-		logger.Error("[Git] Base64 解码失败: %v", err)
+		logger.Error("[Git] Base64 解码失败")
 		return nil, fmt.Errorf("Base64 解码失败: %w", err)
 	}
 
@@ -163,7 +150,7 @@ func (p *GitProvider) Get(username, loginHash string) (*types.VaultResponse, err
 	// 解析 JSON
 	var storedData vaultFileData
 	if err := json.Unmarshal(content, &storedData); err != nil {
-		logger.Error("[Git] 解析 vault JSON 失败: %v", err)
+		logger.Error("[Git] 解析 vault JSON 失败")
 		return nil, fmt.Errorf("解析 vault JSON 失败: %w", err)
 	}
 
@@ -183,15 +170,13 @@ func (p *GitProvider) Get(username, loginHash string) (*types.VaultResponse, err
 
 // Put 保存 vault
 func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVault, oldVersion string) (string, error) {
-	logger.Info("[Git] PUT vault, oldVersion: %s", oldVersion)
-	logger.Info("[Git] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
 
 	// 如果有旧版本，额外鉴权：确保 loginHash 匹配
 	if oldVersion != "" {
 		logger.Info("[Git] 验证旧版本存在性...")
 		existing, err := p.Get(username, loginHash)
 		if err != nil {
-			logger.Error("[Git] 验证失败: %v", err)
+			logger.Error("[Git] 验证失败")
 			return "", err
 		}
 		if existing == nil {
@@ -211,7 +196,7 @@ func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVaul
 
 	jsonData, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
-		logger.Error("[Git] 序列化 JSON 失败: %v", err)
+		logger.Error("[Git] 序列化 JSON 失败")
 		return "", fmt.Errorf("序列化 vault JSON 失败: %w", err)
 	}
 
@@ -229,16 +214,15 @@ func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVaul
 
 	reqData, err := json.Marshal(reqBody)
 	if err != nil {
-		logger.Error("[Git] 序列化请求失败: %v", err)
+		logger.Error("[Git] 序列化请求失败")
 		return "", fmt.Errorf("序列化请求 JSON 失败: %w", err)
 	}
 
 	url := fmt.Sprintf("%s/repos/%s/contents/%s", p.apiURL, p.repo, p.vaultFile)
-	logger.Info("[Git] PUT 请求: %s", url)
 
 	req, err := http.NewRequest("PUT", url, bytes.NewReader(reqData))
 	if err != nil {
-		logger.Error("[Git] 创建请求失败: %v", err)
+		logger.Error("[Git] 创建请求失败")
 		return "", fmt.Errorf("创建 HTTP 请求失败: %w", err)
 	}
 
@@ -249,7 +233,7 @@ func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVaul
 	logger.Info("[Git] 发送 PUT 请求...")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		logger.Error("[Git] HTTP 请求失败: %v", err)
+		logger.Error("[Git] HTTP 请求失败")
 		return "", fmt.Errorf("HTTP 请求失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -259,13 +243,11 @@ func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVaul
 	// 422 错误：文件已存在但前端认为是首次创建（换浏览器场景）
 	if resp.StatusCode == 422 && oldVersion == "" {
 		logger.Info("[Git] 422 错误且无旧版本，尝试获取现有 SHA 并重试...")
-		body, _ := io.ReadAll(resp.Body)
-		logger.Info("[Git] 422 响应: %s", string(body))
 
 		// 获取现有文件的 SHA
 		existing, err := p.Get(username, loginHash)
 		if err != nil {
-			logger.Error("[Git] 获取现有 vault 失败: %v", err)
+			logger.Error("[Git] 获取现有 vault 失败")
 			return "", fmt.Errorf("文件已存在但无法获取现有版本: %w", err)
 		}
 		if existing == nil {
@@ -284,14 +266,13 @@ func (p *GitProvider) Put(username, loginHash string, vault *types.EncryptedVaul
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		body, _ := io.ReadAll(resp.Body)
-		logger.Error("[Git] API 错误: %d %s", resp.StatusCode, string(body))
-		return "", fmt.Errorf("Git API 请求失败: %d %s", resp.StatusCode, string(body))
+		logger.Error("[Git] API 错误: %d", resp.StatusCode)
+		return "", fmt.Errorf("Git API 请求失败: %d", resp.StatusCode)
 	}
 
 	var updateResp gitUpdateResponse
 	if err := json.NewDecoder(resp.Body).Decode(&updateResp); err != nil {
-		logger.Error("[Git] 解析响应失败: %v", err)
+		logger.Error("[Git] 解析响应失败")
 		return "", fmt.Errorf("解析 JSON 响应失败: %w", err)
 	}
 

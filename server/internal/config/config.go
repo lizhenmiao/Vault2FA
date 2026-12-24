@@ -83,9 +83,6 @@ func Load() (*Config, error) {
 			Token:  token,
 			Repo:   repo,
 		}
-		logger.Info("[Config] Git API: %s", apiURL)
-		logger.Info("[Config] Git Repo: %s", repo)
-		logger.Info("[Config] Git Token: %s...", token[:min(10, len(token))])
 
 	case StorageTypeWebDAV:
 		url := os.Getenv("WEBDAV_URL")
@@ -105,9 +102,6 @@ func Load() (*Config, error) {
 			Password: password,
 			Path:     path,
 		}
-		logger.Info("[Config] WebDAV URL: %s", url)
-		logger.Info("[Config] WebDAV Username: %s", username)
-		logger.Info("[Config] WebDAV Path: %s", path)
 
 	default:
 		logger.Error("[Config] 不支持的存储类型: %s", storageType)
@@ -116,14 +110,6 @@ func Load() (*Config, error) {
 
 	logger.Info("[Config] 配置加载完成")
 	return cfg, nil
-}
-
-// min 返回两个整数中的较小值
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // getEnv 获取环境变量，如果不存在则返回默认值

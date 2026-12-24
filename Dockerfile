@@ -1,7 +1,7 @@
 # 多阶段构建 Dockerfile
 
 # 阶段 1: 构建前端
-FROM node:20-alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 
 WORKDIR /app/web
 COPY web/package*.json ./
@@ -10,7 +10,7 @@ COPY web/ ./
 RUN npm run build
 
 # 阶段 2: 构建后端
-FROM golang:alpine AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:alpine AS backend-builder
 
 WORKDIR /app/server
 COPY server/go.mod server/go.sum ./
@@ -22,7 +22,9 @@ RUN go mod download
 COPY server/ ./
 COPY --from=frontend-builder /app/web/dist ./static
 
-RUN go build -o vault2fa main.go
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o vault2fa main.go
 
 # 阶段 3: 运行时镜像
 FROM alpine:latest

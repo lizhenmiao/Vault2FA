@@ -35,9 +35,6 @@ type WebDAVProvider struct {
 // NewWebDAVProvider 创建 WebDAV 存储提供者
 func NewWebDAVProvider(url, username, password, path string) (*WebDAVProvider, error) {
 	logger.Info("[WebDAV] 初始化 WebDAV 存储提供者")
-	logger.Info("[WebDAV] URL: %s", url)
-	logger.Info("[WebDAV] Username: %s", username)
-	logger.Info("[WebDAV] Path: %s", path)
 
 	// Basic Auth
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
@@ -55,11 +52,9 @@ func NewWebDAVProvider(url, username, password, path string) (*WebDAVProvider, e
 func (p *WebDAVProvider) Exists() (bool, error) {
 	url := fmt.Sprintf("%s%s/%s", p.url, p.basePath, p.vaultFile)
 
-	logger.Info("[WebDAV] 检查 vault 是否存在: %s", url)
-
 	req, err := http.NewRequest("HEAD", url, nil)
 	if err != nil {
-		logger.Error("[WebDAV] 创建请求失败: %v", err)
+		logger.Error("[WebDAV] 创建请求失败")
 		return false, fmt.Errorf("创建 HTTP 请求失败: %w", err)
 	}
 
@@ -67,7 +62,7 @@ func (p *WebDAVProvider) Exists() (bool, error) {
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		logger.Error("[WebDAV] 请求失败: %v", err)
+		logger.Error("[WebDAV] 请求失败")
 		return false, nil // 网络错误视为不存在
 	}
 	defer resp.Body.Close()
@@ -83,12 +78,9 @@ func (p *WebDAVProvider) Exists() (bool, error) {
 func (p *WebDAVProvider) Get(username, loginHash string) (*types.VaultResponse, error) {
 	url := fmt.Sprintf("%s%s/%s", p.url, p.basePath, p.vaultFile)
 
-	logger.Info("[WebDAV] GET vault: %s", url)
-	logger.Info("[WebDAV] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
-
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		logger.Error("[WebDAV] 创建请求失败: %v", err)
+		logger.Error("[WebDAV] 创建请求失败")
 		return nil, fmt.Errorf("创建 HTTP 请求失败: %w", err)
 	}
 
@@ -97,7 +89,7 @@ func (p *WebDAVProvider) Get(username, loginHash string) (*types.VaultResponse, 
 	logger.Info("[WebDAV] 发送 GET 请求...")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		logger.Error("[WebDAV] HTTP 请求失败: %v", err)
+		logger.Error("[WebDAV] HTTP 请求失败")
 		return nil, fmt.Errorf("HTTP 请求失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -110,15 +102,14 @@ func (p *WebDAVProvider) Get(username, loginHash string) (*types.VaultResponse, 
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		logger.Error("[WebDAV] 请求失败: %d %s", resp.StatusCode, string(body))
-		return nil, fmt.Errorf("WebDAV 请求失败: %d %s", resp.StatusCode, string(body))
+		logger.Error("[WebDAV] 请求失败: %d", resp.StatusCode)
+		return nil, fmt.Errorf("WebDAV 请求失败: %d", resp.StatusCode)
 	}
 
 	// 读取内容
 	content, err := io.ReadAll(resp.Body)
 	if err != nil {
-		logger.Error("[WebDAV] 读取响应失败: %v", err)
+		logger.Error("[WebDAV] 读取响应失败")
 		return nil, fmt.Errorf("读取 HTTP 响应失败: %w", err)
 	}
 
@@ -127,7 +118,7 @@ func (p *WebDAVProvider) Get(username, loginHash string) (*types.VaultResponse, 
 	// 解析 JSON
 	var storedData vaultFileData
 	if err := json.Unmarshal(content, &storedData); err != nil {
-		logger.Error("[WebDAV] 解析 JSON 失败: %v", err)
+		logger.Error("[WebDAV] 解析 JSON 失败")
 		return nil, fmt.Errorf("解析 vault JSON 失败: %w", err)
 	}
 
@@ -145,8 +136,6 @@ func (p *WebDAVProvider) Get(username, loginHash string) (*types.VaultResponse, 
 		etag = fmt.Sprintf("%d", time.Now().UnixMilli())
 	}
 
-	logger.Info("[WebDAV] 返回 vault, version: %s", etag)
-
 	return &types.VaultResponse{
 		Vault:   storedData.Vault,
 		Version: etag,
@@ -155,15 +144,13 @@ func (p *WebDAVProvider) Get(username, loginHash string) (*types.VaultResponse, 
 
 // Put 保存 vault
 func (p *WebDAVProvider) Put(username, loginHash string, vault *types.EncryptedVault, oldVersion string) (string, error) {
-	logger.Info("[WebDAV] PUT vault, oldVersion: %s", oldVersion)
-	logger.Info("[WebDAV] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
 
 	// 如果有旧版本，额外鉴权：确保 loginHash 匹配
 	if oldVersion != "" {
 		logger.Info("[WebDAV] 验证旧版本存在性...")
 		existing, err := p.Get(username, loginHash)
 		if err != nil {
-			logger.Error("[WebDAV] 验证失败: %v", err)
+			logger.Error("[WebDAV] 验证失败")
 			return "", err
 		}
 		if existing == nil {
@@ -183,18 +170,17 @@ func (p *WebDAVProvider) Put(username, loginHash string, vault *types.EncryptedV
 
 	jsonData, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
-		logger.Error("[WebDAV] 序列化 JSON 失败: %v", err)
+		logger.Error("[WebDAV] 序列化 JSON 失败")
 		return "", fmt.Errorf("序列化 vault JSON 失败: %w", err)
 	}
 
 	logger.Info("[WebDAV] JSON 大小: %d bytes", len(jsonData))
 
 	url := fmt.Sprintf("%s%s/%s", p.url, p.basePath, p.vaultFile)
-	logger.Info("[WebDAV] PUT 请求: %s", url)
 
 	req, err := http.NewRequest("PUT", url, bytes.NewReader(jsonData))
 	if err != nil {
-		logger.Error("[WebDAV] 创建请求失败: %v", err)
+		logger.Error("[WebDAV] 创建请求失败")
 		return "", fmt.Errorf("创建 HTTP 请求失败: %w", err)
 	}
 
@@ -204,13 +190,12 @@ func (p *WebDAVProvider) Put(username, loginHash string, vault *types.EncryptedV
 	// 如果有旧版本，用 If-Match 做乐观锁
 	if oldVersion != "" {
 		req.Header.Set("If-Match", oldVersion)
-		logger.Info("[WebDAV] 设置 If-Match: %s", oldVersion)
 	}
 
 	logger.Info("[WebDAV] 发送 PUT 请求...")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		logger.Error("[WebDAV] HTTP 请求失败: %v", err)
+		logger.Error("[WebDAV] HTTP 请求失败")
 		return "", fmt.Errorf("HTTP 请求失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -223,9 +208,8 @@ func (p *WebDAVProvider) Put(username, loginHash string, vault *types.EncryptedV
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
-		body, _ := io.ReadAll(resp.Body)
-		logger.Error("[WebDAV] 请求失败: %d %s", resp.StatusCode, string(body))
-		return "", fmt.Errorf("WebDAV 请求失败: %d %s", resp.StatusCode, string(body))
+		logger.Error("[WebDAV] 请求失败: %d", resp.StatusCode)
+		return "", fmt.Errorf("WebDAV 请求失败: %d", resp.StatusCode)
 	}
 
 	// 返回新的 ETag 作为版本号
@@ -233,8 +217,6 @@ func (p *WebDAVProvider) Put(username, loginHash string, vault *types.EncryptedV
 	if newETag == "" {
 		newETag = fmt.Sprintf("%d", time.Now().UnixMilli())
 	}
-
-	logger.Info("[WebDAV] 保存成功, 新 ETag: %s", newETag)
 
 	return newETag, nil
 }

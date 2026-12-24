@@ -72,7 +72,6 @@ func (p *LocalProvider) Exists() (bool, error) {
 // Get 获取用户的 vault
 func (p *LocalProvider) Get(username, loginHash string) (*types.VaultResponse, error) {
 	logger.Info("[Local] GET vault: %s", p.vaultFile)
-	logger.Info("[Local] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
 
 	// 检查文件是否存在
 	stat, err := os.Stat(p.vaultFile)
@@ -125,8 +124,6 @@ func (p *LocalProvider) Get(username, loginHash string) (*types.VaultResponse, e
 // Put 保存用户的 vault
 func (p *LocalProvider) Put(username, loginHash string, vault *types.EncryptedVault, oldVersion string) (string, error) {
 	logger.Info("[Local] PUT vault: %s", p.vaultFile)
-	logger.Info("[Local] oldVersion: %s", oldVersion)
-	logger.Info("[Local] loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
 
 	// 并发控制：检查 oldVersion
 	if oldVersion != "" {
@@ -139,7 +136,6 @@ func (p *LocalProvider) Put(username, loginHash string, vault *types.EncryptedVa
 
 		if err == nil {
 			currentVersion := fmt.Sprintf("%d", stat.ModTime().UnixMilli())
-			logger.Info("[Local] 当前版本: %s, 期望版本: %s", currentVersion, oldVersion)
 
 			if currentVersion != oldVersion {
 				logger.Error("[Local] 版本冲突")
@@ -200,7 +196,6 @@ func (p *LocalProvider) Put(username, loginHash string, vault *types.EncryptedVa
 	}
 
 	newVersion := fmt.Sprintf("%d", stat.ModTime().UnixMilli())
-	logger.Info("[Local] 新版本: %s", newVersion)
 
 	return newVersion, nil
 }

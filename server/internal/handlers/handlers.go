@@ -26,7 +26,7 @@ func (h *Handler) GetVaultExists(w http.ResponseWriter, r *http.Request) {
 
 	exists, err := h.storage.Exists()
 	if err != nil {
-		logger.Error("查询 vault 是否存在失败: %v", err)
+		logger.Error("查询 vault 是否存在失败")
 		respondJSON(w, map[string]string{"error": "服务器内部错误"}, http.StatusInternalServerError)
 		return
 	}
@@ -54,12 +54,10 @@ func (h *Handler) GetVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logger.Info("尝试获取 vault, loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
-
 	// 获取 vault
 	result, err := h.storage.Get("", loginHash)
 	if err != nil {
-		logger.Error("拉取 vault 失败: %v", err)
+		logger.Error("拉取 vault 失败")
 		respondJSON(w, map[string]string{"error": "服务器内部错误"}, http.StatusInternalServerError)
 		return
 	}
@@ -70,7 +68,6 @@ func (h *Handler) GetVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logger.Info("成功返回 vault, version: %s", result.Version)
 	respondJSON(w, result, http.StatusOK)
 }
 
@@ -93,8 +90,6 @@ func (h *Handler) PutVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logger.Info("尝试保存 vault, loginHash 前缀: %s...", loginHash[:min(8, len(loginHash))])
-
 	// 解析请求体
 	var body struct {
 		Vault   *types.EncryptedVault `json:"vault"`
@@ -102,7 +97,7 @@ func (h *Handler) PutVault(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		logger.Error("解析请求体失败: %v", err)
+		logger.Error("解析请求体失败")
 		respondJSON(w, map[string]string{"error": "无效的请求体"}, http.StatusBadRequest)
 		return
 	}
@@ -116,7 +111,6 @@ func (h *Handler) PutVault(w http.ResponseWriter, r *http.Request) {
 	oldVersion := ""
 	if body.Version != nil {
 		oldVersion = *body.Version
-		logger.Info("期望的旧版本: %s", oldVersion)
 	} else {
 		logger.Info("首次创建 vault（无旧版本）")
 	}
@@ -124,7 +118,7 @@ func (h *Handler) PutVault(w http.ResponseWriter, r *http.Request) {
 	// 保存 vault
 	newVersion, err := h.storage.Put("", loginHash, body.Vault, oldVersion)
 	if err != nil {
-		logger.Error("推送 vault 失败: %v", err)
+		logger.Error("推送 vault 失败")
 
 		if strings.Contains(err.Error(), "Conflict") {
 			respondJSON(w, map[string]string{"error": "冲突：vault 已被修改"}, http.StatusConflict)
@@ -135,7 +129,6 @@ func (h *Handler) PutVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logger.Info("成功保存 vault, 新版本: %s", newVersion)
 	respondJSON(w, map[string]string{"version": newVersion}, http.StatusOK)
 }
 
@@ -149,7 +142,7 @@ func respondJSON(w http.ResponseWriter, data interface{}, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(data); err != nil {
-		logger.Error("编码 JSON 响应失败: %v", err)
+		logger.Error("编码 JSON 响应失败")
 	}
 }
 

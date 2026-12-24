@@ -72,7 +72,6 @@ func main() {
 	r := chi.NewRouter()
 
 	// 中间件
-	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(corsMiddleware)
 
