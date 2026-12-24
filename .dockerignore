@@ -3,7 +3,7 @@
 .gitignore
 
 # Node
-node_modules
+**/node_modules
 npm-debug.log
 npm-debug.log*
 
@@ -51,4 +51,7 @@ PROGRESS.md
 
 # Claude
 .claude
-
+**/.env
+**/.env.*
+docker-compose.yml
+server/static

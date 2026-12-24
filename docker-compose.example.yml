@@ -1,11 +1,10 @@
-version: '3.8'
+name: vault2fa-single
 
 services:
   vault2fa:
-    image: ghcr.io/lizhenmiao/vault2fa:latest
-    container_name: vault2fa
+    image: ghcr.io/lizhenmiao/vault2fa:single
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       # ===== 存储方式（三选一）=====
       - STORAGE_TYPE=local   # local | git | webdav
