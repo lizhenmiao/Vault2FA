@@ -5,9 +5,9 @@
 | 版本 | 适用场景 | Docker 镜像 |
 | --- | --- | --- |
 | [单用户版 v0.0.1](https://github.com/lizhenmiao/Vault2FA/releases/tag/v0.0.1) | 个人使用，可选本地文件、Git 或 WebDAV 存储 | `ghcr.io/lizhenmiao/vault2fa:single` |
-| [多用户正式版 v1.0.0](https://github.com/lizhenmiao/Vault2FA/releases/tag/v1.0.0) | 每个账号拥有独立加密保险库，使用 PostgreSQL，支持管理用户和设备会话 | `ghcr.io/lizhenmiao/vault2fa:latest` |
+| [多用户正式版 v0.0.2](https://github.com/lizhenmiao/Vault2FA/releases/tag/v0.0.2) | 每个账号拥有独立加密保险库，使用 PostgreSQL，支持管理用户和设备会话 | `ghcr.io/lizhenmiao/vault2fa:latest` |
 
-两个镜像都支持 Linux AMD64 和 ARM64。多用户版使用 `master` 分支。单用户版的安装和升级步骤见 [single 分支说明](https://github.com/lizhenmiao/Vault2FA/tree/single#升级到多用户版)。以下 Compose 配置适用于多用户版。
+两个镜像都支持 Linux AMD64 和 ARM64。`single` 固定在单用户版 v0.0.1。`latest` 跟随 `master` 分支的多用户正式版更新。单用户版的安装和升级步骤见 [single 分支说明](https://github.com/lizhenmiao/Vault2FA/tree/single#升级到多用户版)。以下 Compose 配置适用于多用户版。
 
 ## 多用户版快速开始
 

@@ -3,7 +3,7 @@ name: Build and Release
 on:
   push:
     tags:
-      - 'v*'  # 当推送 v* 标签时触发（如 v1.0.0）
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:  # 允许手动触发
 
 jobs:
@@ -63,7 +63,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: web/package-lock.json
 
@@ -137,8 +137,10 @@ jobs:
             ```
             ghcr.io/lizhenmiao/vault2fa:latest
             ```
+          make_latest: true
           draft: false
           prerelease: false
           generate_release_notes: false
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
